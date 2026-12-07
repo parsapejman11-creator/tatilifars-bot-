@@ -4,6 +4,7 @@ const CHANNEL_ID = process.env.CHANNEL_ID || "@TatiliFars";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 const TELEGRAM_API = `https://api.telegram.org/bot${BOT_TOKEN}`;
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
 
 async function tg(method, body) {
@@ -53,6 +54,8 @@ function cleanText(rawText, entities = []) {
   return lines
     .join("\n")
     .replace(/[『』【】]/g, "")
+    .replace(/\*\*/g, "")
+    .replace(/^#+\s*/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -60,6 +63,17 @@ function cleanText(rawText, entities = []) {
 function stripSignature(text) {
   if (!text) return "";
   return text.replace(SIGNATURE, "").trim();
+}
+
+function formatWithSignature(text, maxTotal = 4096) {
+  const cleaned = (text || "").trim();
+  if (!cleaned) return SIGNATURE;
+
+  const full = `${cleaned}\n\n${SIGNATURE}`;
+  if (full.length <= maxTotal) return full;
+
+  const allowedLen = Math.max(0, maxTotal - SIGNATURE.length - 5);
+  return `${cleaned.slice(0, allowedLen).trim()}...\n\n${SIGNATURE}`;
 }
 
 function buildKeyboard(isRewritten = false) {
@@ -90,48 +104,32 @@ async function rewriteWithGemini(text, isCaption = false) {
 1. لحن رسمی، روان، دقیق و مناسب کانال خبری تلگرام باشد.
 2. تمام اطلاعات، نام شهرها، شهرستان‌ها، تاریخ‌ها، مقاطع تحصیلی و جزئیات خبر دقیقاً حفظ شود و هیچ اطلاعاتی از خودت اضافه یا حذف نکن.
 3. غلط‌های املایی، نیم‌فاصله‌ها و علائم نگارشی را اصلاح کن و اگر خبر چند مورد دارد، آن را مرتب و خط‌بندی‌شده بنویس.
-4. هیچ آیدی، لینک، امضا، سلام یا جمله اضافه‌ای مثل «متن بازنویسی‌شده:» ننویس؛ فقط و فقط خودِ متن خبر را برگردان.
-5. ${maxNote}
+4. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
+5. هیچ آیدی، لینک، امضا، سلام یا جمله اضافه‌ای مثل «متن بازنویسی‌شده:» ننویس؛ فقط و فقط خودِ متن خبر را برگردان.
+6. ${maxNote}
 
 متن خبر:
 ${text}`;
 
-  const attempts = [
-    {
-      model: "gemini-2.5-flash",
-      generationConfig: { temperature: 0.4, thinkingConfig: { thinkingBudget: 0 } },
-    },
-    {
-      model: "gemini-2.5-flash-lite",
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.4 },
-    },
-  ];
+    }),
+  });
 
-  let lastError = "خطای نامشخص از جمینای";
+  const data = await res.json();
+  const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
 
-  for (const attempt of attempts) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:generateContent?key=${GEMINI_API_KEY}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: attempt.generationConfig,
-        }),
-      });
-
-      const data = await res.json();
-      const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (output) return output;
-
-      lastError = data?.error?.message || `پاسخ خالی از ${attempt.model}`;
-    } catch (err) {
-      lastError = err.message;
-    }
+  if (!output) {
+    throw new Error(data?.error?.message || "پاسخ خالی از سرور جمینای دریافت شد.");
   }
 
-  throw new Error(lastError);
+  return output;
 }
 
 exports.handler = async (event) => {
@@ -248,14 +246,8 @@ exports.handler = async (event) => {
         });
 
         try {
-          let rewritten = await rewriteWithGemini(bodyText, isCaption);
-          rewritten = cleanText(rewritten);
-          let finalOutput = `${rewritten}\n\n${SIGNATURE}`;
-
-          if (isCaption && finalOutput.length > 1020) {
-            const maxLen = 1015 - SIGNATURE.length;
-            finalOutput = `${rewritten.slice(0, maxLen)}...\n\n${SIGNATURE}`;
-          }
+          const rewritten = cleanText(await rewriteWithGemini(bodyText, isCaption));
+          const finalOutput = formatWithSignature(rewritten, isCaption ? 1020 : 4090);
 
           if (isCaption) {
             await tg("editMessageCaption", {
@@ -282,6 +274,7 @@ exports.handler = async (event) => {
           await tg("sendMessage", {
             chat_id: chatId,
             text: `⚠️ خطا در بازنویسی هوش مصنوعی:\n${err.message}`,
+            disable_web_page_preview: true,
           });
         }
         return { statusCode: 200, body: "OK" };
@@ -309,8 +302,6 @@ exports.handler = async (event) => {
     const rawText = msg.text || msg.caption || "";
     const entities = msg.entities || msg.caption_entities || [];
     const cleaned = cleanText(rawText, entities);
-    const finalCaption = cleaned ? `${cleaned}\n\n${SIGNATURE}` : SIGNATURE;
-
     const replyMarkup = buildKeyboard(false);
 
     if (msg.photo) {
@@ -318,34 +309,34 @@ exports.handler = async (event) => {
       await tg("sendPhoto", {
         chat_id: chatId,
         photo: fileId,
-        caption: finalCaption.slice(0, 1024),
+        caption: formatWithSignature(cleaned, 1020),
         reply_markup: replyMarkup,
       });
     } else if (msg.video) {
       await tg("sendVideo", {
         chat_id: chatId,
         video: msg.video.file_id,
-        caption: finalCaption.slice(0, 1024),
+        caption: formatWithSignature(cleaned, 1020),
         reply_markup: replyMarkup,
       });
     } else if (msg.animation) {
       await tg("sendAnimation", {
         chat_id: chatId,
         animation: msg.animation.file_id,
-        caption: finalCaption.slice(0, 1024),
+        caption: formatWithSignature(cleaned, 1020),
         reply_markup: replyMarkup,
       });
     } else if (msg.document) {
       await tg("sendDocument", {
         chat_id: chatId,
         document: msg.document.file_id,
-        caption: finalCaption.slice(0, 1024),
+        caption: formatWithSignature(cleaned, 1020),
         reply_markup: replyMarkup,
       });
     } else if (msg.text) {
       await tg("sendMessage", {
         chat_id: chatId,
-        text: finalCaption,
+        text: formatWithSignature(cleaned, 4090),
         disable_web_page_preview: true,
         reply_markup: replyMarkup,
       });
@@ -356,4 +347,3 @@ exports.handler = async (event) => {
 
   return { statusCode: 200, body: "OK" };
 };
-

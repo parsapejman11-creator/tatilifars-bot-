@@ -7,6 +7,26 @@ const TELEGRAM_API = `https://api.telegram.org/bot${BOT_TOKEN}`;
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
 
+const CHANNEL_URL = CHANNEL_ID.startsWith("@")
+  ? `https://t.me/${CHANNEL_ID.slice(1)}`
+  : "https://t.me/TatiliFars";
+
+const CHANNEL_BUTTON = {
+  inline_keyboard: [[{ text: "📢 عضویت در تعطیلی فارس", url: CHANNEL_URL }]],
+};
+
+const FARS_CITIES = [
+  { name: "شیراز", lat: 29.5918, lon: 52.5837 },
+  { name: "سپیدان", lat: 30.2606, lon: 51.9839 },
+  { name: "مرودشت", lat: 29.8742, lon: 52.8025 },
+  { name: "فسا", lat: 28.9383, lon: 53.6482 },
+  { name: "جهرم", lat: 28.5, lon: 53.5605 },
+  { name: "کازرون", lat: 29.6195, lon: 51.6541 },
+  { name: "آباده", lat: 31.1608, lon: 52.6506 },
+  { name: "داراب", lat: 28.7519, lon: 54.5444 },
+  { name: "لار", lat: 27.6835, lon: 54.3414 },
+];
+
 async function tg(method, body) {
   const res = await fetch(`${TELEGRAM_API}/${method}`, {
     method: "POST",
@@ -76,22 +96,60 @@ function formatWithSignature(text, maxTotal = 4096) {
   return `${cleaned.slice(0, allowedLen).trim()}...\n\n${SIGNATURE}`;
 }
 
-function buildKeyboard(isRewritten = false) {
-  return {
-    inline_keyboard: [
-      [
-        { text: "✅ ارسال به کانال", callback_data: "publish" },
-        { text: "🔕 ارسال بی‌صدا", callback_data: "publish_silent" },
-      ],
-      [
-        {
-          text: isRewritten ? "🔄 بازنویسی مجدد با AI" : "✨ بازنویسی با هوش مصنوعی",
-          callback_data: "ai_rewrite",
-        },
-      ],
-      [{ text: "❌ لغو", callback_data: "cancel" }],
+function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false } = {}) {
+  const b = withBtn ? 1 : 0;
+  const r = isRewritten ? 1 : 0;
+  const p = isPhoto ? 1 : 0;
+
+  const rows = [
+    [
+      { text: "✅ ارسال به کانال", callback_data: `pub:0:${b}` },
+      { text: "🔕 ارسال بی‌صدا", callback_data: `pub:1:${b}` },
     ],
-  };
+  ];
+
+  if (isPhoto) {
+    rows.push([{ text: "📸 خواندن متن عکس", callback_data: `ocr:${b}:${r}` }]);
+  }
+
+  rows.push([
+    {
+      text: isRewritten ? "🔄 بازنویسی مجدد با AI" : "✨ بازنویسی با هوش مصنوعی",
+      callback_data: `ai:${b}:${p}`,
+    },
+  ]);
+
+  rows.push([
+    {
+      text: withBtn ? "🔗 دکمه عضویت: روشن" : "🔗 دکمه عضویت: خاموش",
+      callback_data: `tog:${withBtn ? 0 : 1}:${r}:${p}`,
+    },
+    { text: "❌ لغو", callback_data: "cancel" },
+  ]);
+
+  return { inline_keyboard: rows };
+}
+
+async function callGemini(parts, temperature = 0.4) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts }],
+      generationConfig: { temperature },
+    }),
+  });
+
+  const data = await res.json();
+  const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+
+  if (!output) {
+    throw new Error(data?.error?.message || "پاسخ خالی از سرور جمینای دریافت شد.");
+  }
+
+  return output;
 }
 
 async function rewriteWithGemini(text, isCaption = false) {
@@ -111,25 +169,107 @@ async function rewriteWithGemini(text, isCaption = false) {
 متن خبر:
 ${text}`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+  return callGemini([{ text: prompt }], 0.4);
+}
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.4 },
-    }),
-  });
+async function extractTextFromPhoto(photos) {
+  const bestPhoto = photos[photos.length - 1];
+  const fileInfo = await tg("getFile", { file_id: bestPhoto.file_id });
 
-  const data = await res.json();
-  const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-
-  if (!output) {
-    throw new Error(data?.error?.message || "پاسخ خالی از سرور جمینای دریافت شد.");
+  if (!fileInfo.ok || !fileInfo.result?.file_path) {
+    throw new Error("دریافت فایل عکس از تلگرام ناموفق بود.");
   }
 
-  return output;
+  const filePath = fileInfo.result.file_path;
+  const imgRes = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${filePath}`);
+  if (!imgRes.ok) {
+    throw new Error("دانلود عکس از سرور تلگرام ناموفق بود.");
+  }
+
+  const base64Image = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
+  const lowerPath = filePath.toLowerCase();
+  const mimeType = lowerPath.endsWith(".png")
+    ? "image/png"
+    : lowerPath.endsWith(".webp")
+    ? "image/webp"
+    : "image/jpeg";
+
+  const prompt = `تمام متن موجود در این تصویر (اطلاعیه، نامه رسمی، خبر یا پوستر) را با دقت کامل بخوان و آن را به یک خبر مرتب، رسمی و آماده انتشار برای کانال تلگرام «تعطیلی مدارس شیراز و فارس» تبدیل کن.
+قوانین:
+1. تمام جزئیات دقیق شامل نام شهرها، شهرستان‌ها، تاریخ، روز هفته، مقاطع تحصیلی، ساعت شروع و نام مرجع صادرکننده دقیقاً حفظ شود و هیچ اطلاعاتی از خودت اضافه نکن.
+2. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
+3. هیچ آیدی، لینک، امضا یا جمله مقدماتی مثل «متن استخراج‌شده:» ننویس؛ فقط خودِ خبر را برگردان.
+4. اگر هیچ متن خوانایی در تصویر وجود نداشت، فقط بنویس: متنی در این تصویر پیدا نشد.`;
+
+  return callGemini(
+    [
+      { text: prompt },
+      { inlineData: { mimeType, data: base64Image } },
+    ],
+    0.2
+  );
+}
+
+function weatherCodeToFa(code) {
+  if (code === 0) return "☀️ صاف";
+  if (code === 1 || code === 2) return "🌤 نیمه‌ابری";
+  if (code === 3) return "☁️ ابری";
+  if (code === 45 || code === 48) return "🌫 مه‌آلود";
+  if ([51, 53, 55, 56, 57].includes(code)) return "🌦 نم‌نم باران";
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "🌧 بارانی";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "❄️ برفی";
+  if ([95, 96, 99].includes(code)) return "⛈ رعدوبرق و بارش";
+  return "🌤 متغیر";
+}
+
+function fmtTemp(n) {
+  const val = Math.round(n);
+  return val < 0 ? `\u200E-${Math.abs(val)}°` : `${val}°`;
+}
+
+async function getFarsWeatherReport() {
+  const lats = FARS_CITIES.map((c) => c.lat).join(",");
+  const lons = FARS_CITIES.map((c) => c.lon).join(",");
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTehran&forecast_days=2`;
+
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error("سرور هواشناسی پاسخ نداد.");
+  }
+
+  const raw = await res.json();
+  const list = Array.isArray(raw) ? raw : [raw];
+
+  const todayFa = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Tehran",
+  }).format(new Date());
+
+  const lines = [`🌤 وضعیت آب‌وهوای استان فارس`, `📅 ${todayFa}`, ""];
+
+  FARS_CITIES.forEach((city, i) => {
+    const item = list[i];
+    if (!item?.current || !item?.daily) return;
+
+    const status = weatherCodeToFa(item.current.weather_code);
+    const now = fmtTemp(item.current.temperature_2m);
+    const min = fmtTemp(item.daily.temperature_2m_min[0]);
+    const max = fmtTemp(item.daily.temperature_2m_max[0]);
+    const rainToday = item.daily.precipitation_probability_max?.[0] ?? 0;
+    const rainTomorrow = item.daily.precipitation_probability_max?.[1] ?? 0;
+    const maxRain = Math.max(rainToday, rainTomorrow);
+
+    let line = `▪️ ${city.name}: ${status} | فعلی ${now} (${min} تا ${max})`;
+    if (maxRain >= 15) {
+      line += ` | 💧 بارش ${maxRain}٪`;
+    }
+    lines.push(line);
+  });
+
+  lines.push("", "📊 دماهای داخل پرانتز حداقل و حداکثر امروز است.");
+  return lines.join("\n");
 }
 
 exports.handler = async (event) => {
@@ -151,7 +291,7 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      const data = cb.data;
+      const data = cb.data || "";
       const chatId = cb.message.chat.id;
       const messageId = cb.message.message_id;
 
@@ -169,14 +309,45 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      if (data === "publish" || data === "publish_silent") {
-        const silent = data === "publish_silent";
-        const res = await tg("copyMessage", {
+      // روشن/خاموش کردن دکمه عضویت زیر پست کانال
+      if (data.startsWith("tog:")) {
+        const [, newB, r, p] = data.split(":");
+        const withBtn = newB === "1";
+
+        await tg("editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: buildKeyboard({
+            withBtn,
+            isRewritten: r === "1",
+            isPhoto: p === "1",
+          }),
+        });
+        await tg("answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: withBtn ? "🔗 دکمه عضویت زیر پست روشن شد" : "دکمه عضویت زیر پست خاموش شد",
+        });
+        return { statusCode: 200, body: "OK" };
+      }
+
+      // انتشار در کانال (با صدا یا بی‌صدا)
+      if (data.startsWith("pub:")) {
+        const [, silentStr, bStr] = data.split(":");
+        const silent = silentStr === "1";
+        const withBtn = bStr === "1";
+
+        const copyBody = {
           chat_id: CHANNEL_ID,
           from_chat_id: chatId,
           message_id: messageId,
           disable_notification: silent,
-        });
+        };
+
+        if (withBtn) {
+          copyBody.reply_markup = CHANNEL_BUTTON;
+        }
+
+        const res = await tg("copyMessage", copyBody);
 
         if (res.ok) {
           await tg("editMessageReplyMarkup", {
@@ -207,7 +378,8 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      if (data === "ai_rewrite") {
+      // خواندن متن از روی عکس (OCR با جمینای)
+      if (data.startsWith("ocr:")) {
         if (!GEMINI_API_KEY) {
           await tg("answerCallbackQuery", {
             callback_query_id: cb.id,
@@ -217,6 +389,84 @@ exports.handler = async (event) => {
           return { statusCode: 200, body: "OK" };
         }
 
+        const [, bStr, rStr] = data.split(":");
+        const withBtn = bStr === "1";
+        const isRewritten = rStr === "1";
+
+        if (!cb.message.photo || !cb.message.photo.length) {
+          await tg("answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: "عکسی در این پیام پیدا نشد!",
+            show_alert: true,
+          });
+          return { statusCode: 200, body: "OK" };
+        }
+
+        await tg("answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "📸 در حال خواندن متن از روی عکس...",
+        });
+
+        await tg("editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "⏳ در حال خواندن متن عکس با جمینای...", callback_data: "noop" }],
+            ],
+          },
+        });
+
+        try {
+          const extracted = cleanText(await extractTextFromPhoto(cb.message.photo));
+          const finalPost = formatWithSignature(extracted, 4090);
+
+          await tg("sendMessage", {
+            chat_id: chatId,
+            text: finalPost,
+            reply_to_message_id: messageId,
+            disable_web_page_preview: true,
+            reply_markup: buildKeyboard({
+              withBtn,
+              isRewritten: false,
+              isPhoto: false,
+            }),
+          });
+        } catch (err) {
+          await tg("sendMessage", {
+            chat_id: chatId,
+            text: `⚠️ خطا در خواندن متن عکس:\n${err.message}`,
+            disable_web_page_preview: true,
+          });
+        } finally {
+          await tg("editMessageReplyMarkup", {
+            chat_id: chatId,
+            message_id: messageId,
+            reply_markup: buildKeyboard({
+              withBtn,
+              isRewritten,
+              isPhoto: true,
+            }),
+          });
+        }
+        return { statusCode: 200, body: "OK" };
+      }
+
+      // بازنویسی متن با هوش مصنوعی
+      if (data.startsWith("ai:")) {
+        if (!GEMINI_API_KEY) {
+          await tg("answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: "کلید GEMINI_API_KEY در نتلیفای پیدا نشد!",
+            show_alert: true,
+          });
+          return { statusCode: 200, body: "OK" };
+        }
+
+        const [, bStr, pStr] = data.split(":");
+        const withBtn = bStr === "1";
+        const isPhoto = pStr === "1";
+
         const isCaption = !cb.message.text && typeof cb.message.caption === "string";
         const currentText = isCaption ? cb.message.caption : cb.message.text || "";
         const bodyText = stripSignature(currentText);
@@ -224,7 +474,7 @@ exports.handler = async (event) => {
         if (!bodyText) {
           await tg("answerCallbackQuery", {
             callback_query_id: cb.id,
-            text: "متنی برای بازنویسی وجود ندارد!",
+            text: "متنی برای بازنویسی وجود ندارد! برای خواندن متن داخل عکس، دکمه «📸 خواندن متن عکس» را بزن.",
             show_alert: true,
           });
           return { statusCode: 200, body: "OK" };
@@ -254,7 +504,7 @@ exports.handler = async (event) => {
               chat_id: chatId,
               message_id: messageId,
               caption: finalOutput,
-              reply_markup: buildKeyboard(true),
+              reply_markup: buildKeyboard({ withBtn, isRewritten: true, isPhoto }),
             });
           } else {
             await tg("editMessageText", {
@@ -262,14 +512,14 @@ exports.handler = async (event) => {
               message_id: messageId,
               text: finalOutput,
               disable_web_page_preview: true,
-              reply_markup: buildKeyboard(true),
+              reply_markup: buildKeyboard({ withBtn, isRewritten: true, isPhoto }),
             });
           }
         } catch (err) {
           await tg("editMessageReplyMarkup", {
             chat_id: chatId,
             message_id: messageId,
-            reply_markup: buildKeyboard(false),
+            reply_markup: buildKeyboard({ withBtn, isRewritten: false, isPhoto }),
           });
           await tg("sendMessage", {
             chat_id: chatId,
@@ -290,19 +540,48 @@ exports.handler = async (event) => {
     }
 
     const chatId = msg.chat.id;
+    const textCmd = (msg.text || "").trim();
 
-    if (msg.text === "/start") {
+    if (textCmd === "/start") {
       await tg("sendMessage", {
         chat_id: chatId,
-        text: "سلام! هر خبر، عکس یا ویدیویی بفرستی یا فوروارد کنی، آیدی‌ها و لینک‌های اضافه رو پاک می‌کنم و با امضای @TatiliFars آماده انتشار تحویلت می‌دم.\n\n✨ دکمه «بازنویسی با هوش مصنوعی» و «ارسال بی‌صدا» هم فعاله!",
+        text:
+          "سلام! هر خبر، عکس یا ویدیویی بفرستی یا فوروارد کنی، آیدی‌ها و لینک‌های اضافه رو پاک می‌کنم و با امضای @TatiliFars آماده انتشار تحویلت می‌دم.\n\n" +
+          "امکانات فعال:\n" +
+          "• ✨ بازنویسی با هوش مصنوعی\n" +
+          "• 📸 خواندن متن از روی عکس اطلاعیه‌ها\n" +
+          "• 🌤 گزارش آنلاین هواشناسی فارس: /hava\n" +
+          "• 🔗 دکمه شیشه‌ای عضویت زیر پست کانال\n" +
+          "• 🔕 ارسال بی‌صدا",
       });
+      return { statusCode: 200, body: "OK" };
+    }
+
+    if (textCmd === "/hava" || textCmd === "/weather") {
+      try {
+        const report = await getFarsWeatherReport();
+        await tg("sendMessage", {
+          chat_id: chatId,
+          text: formatWithSignature(report, 4090),
+          disable_web_page_preview: true,
+          reply_markup: buildKeyboard({
+            withBtn: true,
+            isRewritten: false,
+            isPhoto: false,
+          }),
+        });
+      } catch (err) {
+        await tg("sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ خطا در دریافت هواشناسی:\n${err.message}`,
+        });
+      }
       return { statusCode: 200, body: "OK" };
     }
 
     const rawText = msg.text || msg.caption || "";
     const entities = msg.entities || msg.caption_entities || [];
     const cleaned = cleanText(rawText, entities);
-    const replyMarkup = buildKeyboard(false);
 
     if (msg.photo) {
       const fileId = msg.photo[msg.photo.length - 1].file_id;
@@ -310,35 +589,39 @@ exports.handler = async (event) => {
         chat_id: chatId,
         photo: fileId,
         caption: formatWithSignature(cleaned, 1020),
-        reply_markup: replyMarkup,
+        reply_markup: buildKeyboard({
+          withBtn: true,
+          isRewritten: false,
+          isPhoto: true,
+        }),
       });
     } else if (msg.video) {
       await tg("sendVideo", {
         chat_id: chatId,
         video: msg.video.file_id,
         caption: formatWithSignature(cleaned, 1020),
-        reply_markup: replyMarkup,
+        reply_markup: buildKeyboard({ withBtn: true }),
       });
     } else if (msg.animation) {
       await tg("sendAnimation", {
         chat_id: chatId,
         animation: msg.animation.file_id,
         caption: formatWithSignature(cleaned, 1020),
-        reply_markup: replyMarkup,
+        reply_markup: buildKeyboard({ withBtn: true }),
       });
     } else if (msg.document) {
       await tg("sendDocument", {
         chat_id: chatId,
         document: msg.document.file_id,
         caption: formatWithSignature(cleaned, 1020),
-        reply_markup: replyMarkup,
+        reply_markup: buildKeyboard({ withBtn: true }),
       });
     } else if (msg.text) {
       await tg("sendMessage", {
         chat_id: chatId,
         text: formatWithSignature(cleaned, 4090),
         disable_web_page_preview: true,
-        reply_markup: replyMarkup,
+        reply_markup: buildKeyboard({ withBtn: true }),
       });
     }
   } catch (err) {

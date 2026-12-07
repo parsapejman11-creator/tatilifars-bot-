@@ -1,7 +1,6 @@
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const ADMIN_ID = process.env.ADMIN_ID;
 const CHANNEL_ID = process.env.CHANNEL_ID || "@TatiliFars";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 const TELEGRAM_API = `https://api.telegram.org/bot${BOT_TOKEN}`;
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -27,6 +26,24 @@ const FARS_CITIES = [
   { name: "لار", lat: 27.6835, lon: 54.3414 },
 ];
 
+function getGeminiKeys() {
+  const keys = [];
+  for (const [envName, envVal] of Object.entries(process.env)) {
+    if (envVal && /^GEMINI_API_KEY(_\d+)?$/i.test(envName)) {
+      envVal
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean)
+        .forEach((k) => {
+          if (!keys.includes(k)) keys.push(k);
+        });
+    }
+  }
+  return keys;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function tg(method, body) {
   const res = await fetch(`${TELEGRAM_API}/${method}`, {
     method: "POST",
@@ -41,7 +58,6 @@ function cleanText(rawText, entities = []) {
 
   let text = rawText;
 
-  // حذف لینک‌ها، آیدی‌ها و لینک‌های مخفی
   const toRemove = [...entities]
     .filter((e) => ["mention", "url", "text_link"].includes(e.type))
     .sort((a, b) => b.offset - a.offset);
@@ -50,13 +66,11 @@ function cleanText(rawText, entities = []) {
     text = text.slice(0, e.offset) + text.slice(e.offset + e.length);
   }
 
-  // حذف باقی‌مانده آیدی‌ها و لینک‌ها
   text = text
     .replace(/@[a-zA-Z0-9_]{3,}/g, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/(?:t\.me|telegram\.me|eitaa\.com|rubika\.ir|ble\.ir)\/\S+/gi, "");
 
-  // پاکسازی خطوط خالیِ ایموجی‌دار یا تبلیغاتی
   const lines = text.split("\n").filter((line) => {
     const trimmed = line.trim();
     if (!trimmed) return true;
@@ -130,46 +144,69 @@ function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false } 
   return { inline_keyboard: rows };
 }
 
-async function callGemini(parts, temperature = 0.4) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: { temperature },
-    }),
-  });
-
-  const data = await res.json();
-  const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-
-  if (!output) {
-    throw new Error(data?.error?.message || "پاسخ خالی از سرور جمینای دریافت شد.");
+async function callGemini(parts, temperature = 0.3) {
+  const keys = getGeminiKeys();
+  if (keys.length === 0) {
+    throw new Error("هیچ کلید GEMINI_API_KEY در نتلیفای پیدا نشد!");
   }
 
-  return output;
+  let lastError = "پاسخ خالی از سرور جمینای دریافت شد.";
+
+  // امتحان کردن همه کلیدها (و در صورت شلوغی سرور، یک دور تلاش مجدد)
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < keys.length; i++) {
+      const apiKey = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { temperature },
+          }),
+        });
+
+        const data = await res.json();
+        const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+
+        if (output) return output;
+
+        lastError = data?.error?.message || `خطا با کلید شماره ${i + 1}`;
+      } catch (err) {
+        lastError = err.message;
+      }
+    }
+
+    if (round === 0) {
+      await sleep(1500);
+    }
+  }
+
+  throw new Error(lastError);
 }
 
 async function rewriteWithGemini(text, isCaption = false) {
   const maxNote = isCaption
     ? "طول متن نهایی حداکثر ۷۵۰ کاراکتر باشد."
-    : "متن کوتاه، روان و خوانا باشد.";
+    : "متن کوتاه، روان، بدون تکرار و خوانا باشد.";
 
-  const prompt = `تو سردبیر حرفه‌ای کانال خبری «تعطیلی مدارس شیراز و فارس» در تلگرام هستی.
-خبر زیر را با رعایت دقیق این قوانین بازنویسی کن:
-1. لحن رسمی، روان، دقیق و مناسب کانال خبری تلگرام باشد.
-2. تمام اطلاعات، نام شهرها، شهرستان‌ها، تاریخ‌ها، مقاطع تحصیلی و جزئیات خبر دقیقاً حفظ شود و هیچ اطلاعاتی از خودت اضافه یا حذف نکن.
-3. غلط‌های املایی، نیم‌فاصله‌ها و علائم نگارشی را اصلاح کن و اگر خبر چند مورد دارد، آن را مرتب و خط‌بندی‌شده بنویس.
-4. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
-5. هیچ آیدی، لینک، امضا، سلام یا جمله اضافه‌ای مثل «متن بازنویسی‌شده:» ننویس؛ فقط و فقط خودِ متن خبر را برگردان.
-6. ${maxNote}
+  const prompt = `تو سردبیر اختصاصی کانال تلگرامی «تعطیلی مدارس شیراز و فارس» هستی.
+خبر زیر را برای انتشار اختصاصی در کانال ما بازنویسی کن و این قوانین را به شکل ۱۰۰٪ دقیق اجرا کن:
+1. لحن رسمی، روان، دقیق و مناسب کانال خبری تلگرام باشد و از تکرار جملات مشابه جلوگیری کن.
+2. تمام اطلاعات اصلی خبر شامل نام شهرها، شهرستان‌ها، تاریخ‌ها، مقاطع تحصیلی و جزئیات دقیقاً حفظ شود و هیچ اطلاعاتی از خودت اضافه نکن.
+3. نام هر پیج اینستاگرام، کانال تلگرام، رسانه یا صفحه خبری دیگر (مثل آباده نیوز، شیراز نیوز، اخبار فلان شهر و غیره) را کاملاً حذف کن.
+4. اگر در متن به اطلاع‌رسانی یا پیگیری خبر از طریق یک پیج یا کانال دیگر اشاره شده بود (مثلاً «از طریق آباده نیوز اطلاع‌رسانی می‌کنیم»)، حتماً آن را به «کانال تعطیلی مدارس شیراز و فارس» تغییر بده (یا بنویس «بلافاصله در کانال تعطیلی مدارس شیراز و فارس اطلاع‌رسانی می‌شود»).
+5. فقط نام نهادهای رسمی دولتی (مثل استانداری فارس، اداره کل آموزش و پرورش، هواشناسی، ستاد مدیریت بحران) را در صورت وجود حفظ کن.
+6. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
+7. هیچ آیدی، لینک، امضا، سلام یا جمله اضافه‌ای مثل «متن بازنویسی‌شده:» ننویس؛ فقط و فقط خودِ متن خبر را برگردان.
+8. ${maxNote}
 
 متن خبر:
 ${text}`;
 
-  return callGemini([{ text: prompt }], 0.4);
+  return callGemini([{ text: prompt }], 0.35);
 }
 
 async function extractTextFromPhoto(photos) {
@@ -194,12 +231,17 @@ async function extractTextFromPhoto(photos) {
     ? "image/webp"
     : "image/jpeg";
 
-  const prompt = `تمام متن موجود در این تصویر (اطلاعیه، نامه رسمی، خبر یا پوستر) را با دقت کامل بخوان و آن را به یک خبر مرتب، رسمی و آماده انتشار برای کانال تلگرام «تعطیلی مدارس شیراز و فارس» تبدیل کن.
-قوانین:
-1. تمام جزئیات دقیق شامل نام شهرها، شهرستان‌ها، تاریخ، روز هفته، مقاطع تحصیلی، ساعت شروع و نام مرجع صادرکننده دقیقاً حفظ شود و هیچ اطلاعاتی از خودت اضافه نکن.
-2. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
-3. هیچ آیدی، لینک، امضا یا جمله مقدماتی مثل «متن استخراج‌شده:» ننویس؛ فقط خودِ خبر را برگردان.
-4. اگر هیچ متن خوانایی در تصویر وجود نداشت، فقط بنویس: متنی در این تصویر پیدا نشد.`;
+  const prompt = `تو سردبیر اختصاصی کانال تلگرامی «تعطیلی مدارس شیراز و فارس» هستی.
+این تصویر ممکن است اسکرین‌شات اینستاگرام، پوستر خبری یا عکس یک اطلاعیه رسمی باشد. محتوای اصلی خبر داخل تصویر را بخوان و آن را به یک پست خبری مرتب، یکدست و اختصاصی برای کانال ما تبدیل کن.
+
+قوانین بسیار مهم:
+1. اسم هر پیج اینستاگرام، کانال تلگرام، واترمارک روی عکس، نام صفحه در بالای اسکرین‌شات، یوزرنیم، تعداد لایک و کامنت و نام رسانه‌های دیگر (مثل آباده نیوز، شیراز نیوز و غیره) را کاملاً نادیده بگیر و اصلاً در متن نیاور.
+2. اگر داخل متن تصویر نوشته شده بود که خبر بعدی از طریق پیج یا کانال دیگری اطلاع‌رسانی می‌شود (مثلاً «از طریق آباده نیوز اطلاع‌رسانی می‌کنیم» یا «در استوری ما ببینید»)، حتماً اسم آن پیج/کانال را حذف کن و جایش بنویس «از طریق کانال تعطیلی مدارس شیراز و فارس اطلاع‌رسانی می‌شود».
+3. اگر تصویر هم روی عکس تیتر دارد و هم زیرش کپشن، جملات تکراری را ادغام کن و فقط یک متن واحد، کوتاه و بدون تکرار بنویس.
+4. تمام جزئیات واقعی خبر (نام شهرها، شهرستان‌ها، تاریخ، روز هفته، مقاطع تحصیلی، ساعت شروع و نام نهادهای رسمی دولتی مثل استانداری یا آموزش و پرورش) را دقیق حفظ کن و هیچ چیزی از خودت نساز.
+5. از علامت‌های مارک‌داون مثل ستاره (**) یا هشتگ تیتر (##) استفاده نکن.
+6. هیچ آیدی، لینک، امضا یا جمله مقدماتی مثل «متن استخراج‌شده:» ننویس؛ فقط خودِ خبر را برگردان.
+7. اگر هیچ متن خبری خوانایی در تصویر وجود نداشت، فقط بنویس: متنی در این تصویر پیدا نشد.`;
 
   return callGemini(
     [
@@ -309,7 +351,6 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      // روشن/خاموش کردن دکمه عضویت زیر پست کانال
       if (data.startsWith("tog:")) {
         const [, newB, r, p] = data.split(":");
         const withBtn = newB === "1";
@@ -330,7 +371,6 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      // انتشار در کانال (با صدا یا بی‌صدا)
       if (data.startsWith("pub:")) {
         const [, silentStr, bStr] = data.split(":");
         const silent = silentStr === "1";
@@ -378,9 +418,8 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      // خواندن متن از روی عکس (OCR با جمینای)
       if (data.startsWith("ocr:")) {
-        if (!GEMINI_API_KEY) {
+        if (getGeminiKeys().length === 0) {
           await tg("answerCallbackQuery", {
             callback_query_id: cb.id,
             text: "کلید GEMINI_API_KEY در نتلیفای پیدا نشد!",
@@ -452,9 +491,8 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      // بازنویسی متن با هوش مصنوعی
       if (data.startsWith("ai:")) {
-        if (!GEMINI_API_KEY) {
+        if (getGeminiKeys().length === 0) {
           await tg("answerCallbackQuery", {
             callback_query_id: cb.id,
             text: "کلید GEMINI_API_KEY در نتلیفای پیدا نشد!",

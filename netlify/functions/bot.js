@@ -108,52 +108,24 @@ function getGeminiKeys() {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function tg(method, body) {
-  try {
-    const res = await fetch(`${TELEGRAM_API}/${method}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      return { ok: false, description: `پاسخ نامعتبر تلگرام (${res.status})` };
-    }
-  } catch (err) {
-    return { ok: false, description: err.message };
-  }
-}
-
-async function safeEditText(chatId, messageId, text, extra = {}) {
-  if (!messageId) return tg("sendMessage", { chat_id: chatId, text, ...extra });
-  const res = await tg("editMessageText", { chat_id: chatId, message_id: messageId, text, ...extra });
-  if (!res.ok && String(res.description || "").includes("message is not modified")) {
-    return { ok: true };
-  }
-  return res;
-}
-
-async function safeEditCaption(chatId, messageId, caption, extra = {}) {
-  if (!messageId) return { ok: false, description: "message_id نامعتبر" };
-  const res = await tg("editMessageCaption", { chat_id: chatId, message_id: messageId, caption, ...extra });
-  if (!res.ok && String(res.description || "").includes("message is not modified")) {
-    return { ok: true };
-  }
-  return res;
+  const res = await fetch(`${TELEGRAM_API}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.json();
 }
 
 function escapeHtml(str) {
   return (str || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/>/g, "&gt;");
 }
 
 function normalizeForDuplicate(text) {
   return (text || "")
-    .replaceAll(SIGNATURE, "")
+    .replace(SIGNATURE, "")
     .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, "")
     .slice(0, 120);
 }
@@ -182,14 +154,8 @@ function cleanText(rawText, entities = []) {
     .filter((e) => ["mention", "url", "text_link"].includes(e.type))
     .sort((a, b) => b.offset - a.offset);
 
-  let lastStart = Infinity;
   for (const e of toRemove) {
-    const start = Math.max(0, e.offset);
-    const end = Math.min(text.length, e.offset + e.length);
-    if (end <= lastStart && start < end) {
-      text = text.slice(0, start) + text.slice(end);
-      lastStart = start;
-    }
+    text = text.slice(0, e.offset) + text.slice(e.offset + e.length);
   }
 
   text = text
@@ -197,35 +163,32 @@ function cleanText(rawText, entities = []) {
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/(?:t\.me|telegram\.me|eitaa\.com|rubika\.ir|ble\.ir)\/\S+/gi, "");
 
-  const lines = text
-    .split("\n")
-    .map((line) => line.replace(/[ \t]{2,}/g, " ").trimEnd())
-    .filter((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return true;
+  const lines = text.split("\n").filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return true;
 
-      const alnumOnly = trimmed.replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, "").trim();
-      if (!alnumOnly) return false;
+    const lettersOnly = trimmed.replace(/[^\u0600-\u06FFa-zA-Z\s]/g, "").trim();
+    if (!lettersOnly) return false;
 
-      const junkPattern =
-        /^(?:عضویت|لینک کانال|لینک عضویت|کانال|منبع|همراه ما باشید|اینجا کلیک کنید|بیشتر بخوانید|آیدی کانال)$/;
-      if (junkPattern.test(alnumOnly)) return false;
+    const junkPattern =
+      /^(?:عضویت|لینک کانال|لینک عضویت|کانال|منبع|همراه ما باشید|اینجا کلیک کنید|بیشتر بخوانید|آیدی کانال)$/;
+    if (junkPattern.test(lettersOnly)) return false;
 
-      return true;
-    });
+    return true;
+  });
 
   return lines
     .join("\n")
     .replace(/[『』【】]/g, "")
     .replace(/\*\*/g, "")
-    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^#+\s*/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 function stripSignature(text) {
   if (!text) return "";
-  return text.replaceAll(SIGNATURE, "").trim();
+  return text.replace(SIGNATURE, "").trim();
 }
 
 function formatWithSignature(text, maxTotal = 4096) {
@@ -280,6 +243,7 @@ function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false, m
     return { inline_keyboard: rows };
   }
 
+  // انتخاب کتگوری (تیتر بالای پوستر) بعد از انتخاب تم
   if (menu === "pcat") {
     return {
       inline_keyboard: [
@@ -300,6 +264,7 @@ function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false, m
     };
   }
 
+  // منوی اصلی (دکمه‌های انتشار اول میرن به مرحله تایید)
   return {
     inline_keyboard: [
       [
@@ -362,35 +327,13 @@ async function processScheduledQueue() {
       const res = await tg("copyMessage", copyBody);
       if (res.ok) {
         stats.published += 1;
-        if (res.result?.message_id) {
-          publishedChannelMsgMap.set(job.messageId, {
-            channelMsgId: res.result.message_id,
-            isCaption: Boolean(job.isCaption),
-            replyMarkup: rm,
-          });
-        }
-        if (job.rawText) rememberNews(job.rawText);
         await tg("sendMessage", {
           chat_id: ADMIN_ID,
           text: "⏰ پست زمان‌بندی‌شده با موفقیت در کانال منتشر شد.",
         });
-      } else {
-        await tg("sendMessage", {
-          chat_id: ADMIN_ID,
-          text: `⚠️ خطا در انتشار پست زمان‌بندی‌شده: ${res.description || "نامشخص"}`,
-        });
       }
     }
   }
-}
-
-function extractGeminiText(data) {
-  const partsArr = data?.candidates?.[0]?.content?.parts || [];
-  return partsArr
-    .filter((p) => !p.thought && typeof p.text === "string")
-    .map((p) => p.text)
-    .join("\n")
-    .trim();
 }
 
 async function callGemini(parts, temperature = 0.3, modelOverride = null) {
@@ -403,7 +346,6 @@ async function callGemini(parts, temperature = 0.3, modelOverride = null) {
   let lastError = "پاسخ خالی از سرور جمینای دریافت شد.";
 
   for (let round = 0; round < 2; round++) {
-    let shouldRetryRound = false;
     for (let i = 0; i < keys.length; i++) {
       const apiKey = keys[i];
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`;
@@ -419,31 +361,17 @@ async function callGemini(parts, temperature = 0.3, modelOverride = null) {
         });
 
         const data = await res.json();
-        const output = extractGeminiText(data);
+        const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
 
         if (output) return output;
 
-        const finishReason = data?.candidates?.[0]?.finishReason;
-        if (finishReason && finishReason !== "STOP") {
-          lastError = `پاسخ توسط جمینای متوقف شد (${finishReason})`;
-        } else {
-          lastError = data?.error?.message || `خطا با کلید شماره ${i + 1}`;
-        }
-
-        if (res.status === 429 || res.status >= 500) {
-          shouldRetryRound = true;
-        }
+        lastError = data?.error?.message || `خطا با کلید شماره ${i + 1}`;
       } catch (err) {
         lastError = err.message;
-        shouldRetryRound = true;
       }
     }
 
-    if (round === 0 && shouldRetryRound) {
-      await sleep(1200);
-    } else {
-      break;
-    }
+    if (round === 0) await sleep(1200);
   }
 
   throw new Error(lastError);
@@ -511,24 +439,23 @@ async function sendBase64Photo(chatId, base64Data, mimeType, caption) {
   return res.json();
 }
 
+// پوسترساز اصلاح‌شده با کتگوری انتخابی و بدون باگ کادر سفید
 function renderPosterHtml(theme, rawText, catKey = "etela") {
   const text = (rawText || "").trim();
   const len = text.length;
-  const lineCount = text.split("\n").length;
-  const effectiveLen = Math.max(len, lineCount * 48);
 
   let fontSize = 42;
   let lineHeight = 1.85;
-  if (effectiveLen > 750) {
+  if (len > 750) {
     fontSize = 23;
-    lineHeight = 1.55;
-  } else if (effectiveLen > 550) {
+    lineHeight = 1.6;
+  } else if (len > 550) {
     fontSize = 26;
-    lineHeight = 1.62;
-  } else if (effectiveLen > 380) {
+    lineHeight = 1.65;
+  } else if (len > 380) {
     fontSize = 30;
     lineHeight = 1.7;
-  } else if (effectiveLen > 220) {
+  } else if (len > 220) {
     fontSize = 35;
     lineHeight = 1.78;
   }
@@ -624,7 +551,7 @@ function renderPosterHtml(theme, rawText, catKey = "etela") {
     <div class="content"><div>${safeText}</div></div>
     <div class="footer">
       <span class="brand">
-        <img class="logo" src="${escapeHtml(LOGO_URL)}" onerror="this.style.display='none'" />
+        <img class="logo" src="${LOGO_URL}" onerror="this.style.display='none'" />
         <span>تعطیلی مدارس شیراز و فارس</span>
       </span>
       <span dir="ltr">@TatiliFars</span>
@@ -632,34 +559,6 @@ function renderPosterHtml(theme, rawText, catKey = "etela") {
   </div>
 </body>
 </html>`;
-}
-
-async function sendGeneratedPoster(chatId, baseUrl, theme, cat, bodyText) {
-  if (!baseUrl) {
-    await tg("sendMessage", { chat_id: chatId, text: "⚠️ آدرس سرور برای ساخت پوستر در دسترس نیست." });
-    return;
-  }
-
-  const posterSlice = bodyText.slice(0, 750);
-  const encoded = Buffer.from(posterSlice, "utf8").toString("base64url");
-  const posterPageUrl = `${baseUrl}?poster=1&theme=${encodeURIComponent(theme)}&cat=${encodeURIComponent(cat)}&t=${encoded}`;
-  const screenshotUrl = `https://image.thum.io/get/width/1080/crop/1080/wait/4/noanimate/${posterPageUrl}`;
-
-  stats.postersCount += 1;
-  const photoRes = await tg("sendPhoto", {
-    chat_id: chatId,
-    photo: screenshotUrl,
-    caption: formatWithSignature(bodyText, 1020),
-    reply_markup: buildKeyboard({ withBtn: true, isPhoto: false }),
-  });
-
-  if (!photoRes.ok) {
-    await tg("sendMessage", {
-      chat_id: chatId,
-      text: "🖼️ پوستر آماده است؛ برای مشاهده با کیفیت اصلی بزن:",
-      reply_markup: { inline_keyboard: [[{ text: "🎨 باز کردن پوستر", url: posterPageUrl }]] },
-    });
-  }
 }
 
 async function checkSystemStatus() {
@@ -678,12 +577,12 @@ async function checkSystemStatus() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: "OK" }] }],
-            generationConfig: { maxOutputTokens: 16, temperature: 0 },
+            generationConfig: { maxOutputTokens: 5, temperature: 0 },
           }),
         });
         const data = await res.json();
         const ms = Date.now() - start;
-        if (extractGeminiText(data)) {
+        if (data?.candidates?.[0]?.content?.parts?.[0]?.text) {
           return `✅ کلید ${idx + 1} (${item.name} | ${masked}): سالم (${ms}ms)`;
         }
         return `⚠️ کلید ${idx + 1} (${item.name}): ${(data?.error?.message || "خطا").slice(0, 60)}`;
@@ -721,8 +620,7 @@ async function getTomorrowCalendarReport() {
 
   let occasions = "مناسبت‌ها در دسترس نیست.";
   try {
-    const out = cleanText(await callGemini([{ text: prompt }], 0.2));
-    if (out) occasions = out;
+    occasions = cleanText(await callGemini([{ text: prompt }], 0.2));
   } catch {}
 
   return {
@@ -738,6 +636,7 @@ async function getTomorrowCalendarReport() {
   };
 }
 
+// پرامپت بهبودیافته برای بازنویسی حرفه‌ای و روان
 async function rewriteWithGemini(text, isCaption = false) {
   const maxNote = isCaption ? "حداکثر ۶۰۰ کاراکتر باشد." : "کوتاه، خوش‌خوان و بدون حاشیه باشد.";
   const prompt = `تو ادمین حرفه‌ای کانال تلگرامی «تعطیلی مدارس شیراز و فارس» هستی.
@@ -767,9 +666,10 @@ async function buildBreakingNews(rawNote) {
   return callGemini([{ text: prompt }], 0.3);
 }
 
+// پرامپت هوشمند OCR: فقط متن اصلی و پیام کلیدی تصویر
 async function extractTextFromPhoto(photos) {
   const { base64Image, mimeType } = await downloadTelegramPhotoBase64(photos);
-  const prompt = `فقط تیتر اصلی و پیام کلیدی این تصویر را برای انتشار در کانال تلگرامی «تعطیلی مدارس شیراز و فارس» خیلی کوتاه و مستقیم بنویس.
+  const prompt = `فقط **تیتر اصلی و پیام کلیدی** این تصویر را برای انتشار در کانال تلگرامی «تعطیلی مدارس شیراز و فارس» خیلی کوتاه و مستقیم بنویس.
 - به هیچ وجه سراغ نوشته‌های ریز، واترمارک‌ها، اسم پیج‌ها یا جزئیات حاشیه‌ای نرو.
 - اگر تصویر «نقشه تعطیلی مدارس ایران» است، فقط تیتر و تاریخ نقشه + وضعیت استان فارس را کوتاه و واضح بگو (مثلاً: نقشه تعطیلی مدارس کشور در تاریخ ... | وضعیت فارس: ...).
 - بدون مارک‌داون (** یا ##) و بدون امضا.`;
@@ -823,7 +723,6 @@ async function fetchFarsWeatherRaw() {
   const res = await fetch(url);
   if (!res.ok) throw new Error("سرور هواشناسی پاسخ نداد.");
   const raw = await res.json();
-  if (raw?.error) throw new Error(raw.reason || "خطای سرور هواشناسی");
   return Array.isArray(raw) ? raw : [raw];
 }
 
@@ -834,7 +733,6 @@ async function fetchFarsAqiRaw() {
   const res = await fetch(url);
   if (!res.ok) throw new Error("سرور آلودگی هوا پاسخ نداد.");
   const raw = await res.json();
-  if (raw?.error) throw new Error(raw.reason || "خطای سرور آلودگی هوا");
   return Array.isArray(raw) ? raw : [raw];
 }
 
@@ -906,13 +804,12 @@ function buildPollPreview(cmdText) {
   let question = "به نظرتون فردا مدارس استان فارس تعطیل می‌شه؟";
   let options = ["✅ بله، تعطیل می‌شه", "❌ نه، حضوریه", "🤔 فقط بعضی شهرها یا مقاطع"];
 
-  if (body) {
+  if (body.includes("|")) {
     const parts = body.split("|").map((s) => s.trim()).filter(Boolean);
-    if (parts.length < 3) {
-      return null;
+    if (parts.length >= 3) {
+      question = parts[0];
+      options = parts.slice(1, 10);
     }
-    question = parts[0].slice(0, 300);
-    options = parts.slice(1, 11).map((opt) => opt.slice(0, 100));
   }
 
   return [
@@ -925,12 +822,8 @@ function buildPollPreview(cmdText) {
 function parsePollPreview(text) {
   const lines = (text || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const qLine = lines.find((l) => l.startsWith("سوال:"));
-  const question = qLine ? qLine.replace(/^سوال:\s*/, "").trim().slice(0, 300) : "";
-  const options = lines
-    .filter((l) => /^\d+\.\s+/.test(l))
-    .map((l) => l.replace(/^\d+\.\s+/, "").trim().slice(0, 100))
-    .filter(Boolean)
-    .slice(0, 10);
+  const question = qLine ? qLine.replace(/^سوال:\s*/, "").trim() : "";
+  const options = lines.filter((l) => /^\d+\.\s+/.test(l)).map((l) => l.replace(/^\d+\.\s+/, "").trim());
   return { question, options };
 }
 
@@ -1000,11 +893,6 @@ async function handlePublicReport(msg) {
 }
 
 exports.handler = async (event) => {
-  if (!BOT_TOKEN || !ADMIN_ID) {
-    console.error("Missing BOT_TOKEN or ADMIN_ID environment variable.");
-    return { statusCode: 200, body: "Missing configuration" };
-  }
-
   await processScheduledQueue();
 
   if (event.httpMethod === "GET") {
@@ -1012,11 +900,10 @@ exports.handler = async (event) => {
     if (q.poster === "1" && q.t) {
       let decoded = "";
       try {
-        decoded = Buffer.from(q.t, "base64url").toString("utf8").trim();
+        decoded = Buffer.from(q.t, "base64url").toString("utf8");
       } catch {
-        decoded = "";
+        decoded = "تعطیلی مدارس شیراز و فارس";
       }
-      if (!decoded) decoded = "تعطیلی مدارس شیراز و فارس";
       return {
         statusCode: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -1039,19 +926,11 @@ exports.handler = async (event) => {
     // 1. مدیریت دکمه‌های شیشه‌ای
     if (update.callback_query) {
       const cb = update.callback_query;
-      if (String(cb.from.id) !== String(ADMIN_ID)) {
-        await tg("answerCallbackQuery", { callback_query_id: cb.id });
-        return { statusCode: 200, body: "OK" };
-      }
+      if (String(cb.from.id) !== String(ADMIN_ID)) return { statusCode: 200, body: "OK" };
 
       const data = cb.data || "";
-      const chatId = cb.message?.chat?.id;
-      const messageId = cb.message?.message_id;
-
-      if (!chatId || !messageId) {
-        await tg("answerCallbackQuery", { callback_query_id: cb.id });
-        return { statusCode: 200, body: "OK" };
-      }
+      const chatId = cb.message.chat.id;
+      const messageId = cb.message.message_id;
 
       if (data === "noop") {
         await tg("answerCallbackQuery", { callback_query_id: cb.id });
@@ -1081,6 +960,7 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
+      // انتخاب تم پوستر -> نمایش منوی انتخاب کتگوری
       if (data.startsWith("ptheme:")) {
         const [, theme, b, r, p] = data.split(":");
         await tg("editMessageReplyMarkup", {
@@ -1098,6 +978,7 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
+      // تایید قبل از انتشار
       if (data.startsWith("ask:")) {
         const [, action, b, r, p] = data.split(":");
         await tg("editMessageReplyMarkup", {
@@ -1109,12 +990,11 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
+      // اجرای انتشار بعد از تایید
       if (data.startsWith("do:")) {
         const [, action, bStr] = data.split(":");
         const withBtn = bStr === "1";
         const rm = getPublishReplyMarkup(messageId, withBtn);
-        const isCaption = !cb.message.text && (typeof cb.message.caption === "string" || Boolean(cb.message.photo || cb.message.video || cb.message.animation || cb.message.document));
-        const rawContent = cb.message.text || cb.message.caption || "";
 
         if (action === "pubboth") {
           if (!BACKUP_CHANNEL_ID) {
@@ -1134,25 +1014,18 @@ exports.handler = async (event) => {
           const [res1, res2] = await Promise.all([tg("copyMessage", bodyMain), tg("copyMessage", bodyBackup)]);
           if (res1.ok || res2.ok) {
             stats.published += 1;
-            rememberNews(rawContent);
-            publishedChannelMsgMap.set(messageId, {
-              channelMsgId: res1.ok ? res1.result?.message_id : null,
-              backupMsgId: res2.ok ? res2.result?.message_id : null,
-              isCaption,
-              replyMarkup: rm,
-            });
+            if (res1.ok && res1.result?.message_id) {
+              publishedChannelMsgMap.set(messageId, {
+                channelMsgId: res1.result.message_id,
+                isCaption: !cb.message.text && typeof cb.message.caption === "string",
+              });
+            }
             await tg("editMessageReplyMarkup", {
               chat_id: chatId,
               message_id: messageId,
-              reply_markup: { inline_keyboard: [[{ text: "📢 در هر دو کانال منتشر شد (ریپلای = ویرایش)", callback_data: "noop" }]] },
+              reply_markup: { inline_keyboard: [[{ text: "📢 در هر دو کانال منتشر شد", callback_data: "noop" }]] },
             });
             await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✅ منتشر شد!" });
-          } else {
-            await tg("answerCallbackQuery", {
-              callback_query_id: cb.id,
-              text: `خطا در انتشار: ${res1.description || res2.description || "نامشخص"}`,
-              show_alert: true,
-            });
           }
           return { statusCode: 200, body: "OK" };
         }
@@ -1172,10 +1045,9 @@ exports.handler = async (event) => {
           stats.published += 1;
           publishedChannelMsgMap.set(messageId, {
             channelMsgId: res.result.message_id,
-            isCaption,
-            replyMarkup: rm,
+            isCaption: !cb.message.text && typeof cb.message.caption === "string",
           });
-          rememberNews(rawContent);
+          rememberNews(cb.message.text || cb.message.caption || "");
           if (shouldPin) {
             await tg("pinChatMessage", { chat_id: CHANNEL_ID, message_id: res.result.message_id });
           }
@@ -1193,7 +1065,7 @@ exports.handler = async (event) => {
         } else {
           await tg("answerCallbackQuery", {
             callback_query_id: cb.id,
-            text: `خطا: ${res.description || "ارسال ناموفق"}`,
+            text: `خطا: ${res.description || ""}`,
             show_alert: true,
           });
         }
@@ -1204,15 +1076,13 @@ exports.handler = async (event) => {
         const key = data.split(":")[1];
         if (AVAILABLE_MODELS[key]) {
           activeModelKey = key;
-          await safeEditText(
-            chatId,
-            messageId,
-            `✅ مدل فعال ربات تغییر کرد به:\n<b>${AVAILABLE_MODELS[key].label}</b>`,
-            { parse_mode: "HTML" }
-          );
+          await tg("editMessageText", {
+            chat_id: chatId,
+            message_id: messageId,
+            text: `✅ مدل فعال ربات تغییر کرد به:\n<b>${AVAILABLE_MODELS[key].label}</b>`,
+            parse_mode: "HTML",
+          });
           await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "مدل تغییر کرد!" });
-        } else {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "مدل نامعتبر است." });
         }
         return { statusCode: 200, body: "OK" };
       }
@@ -1227,8 +1097,6 @@ exports.handler = async (event) => {
             reply_markup: buildKeyboard({ withBtn: true }),
           });
           await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✅ قالب آماده شد" });
-        } else {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "قالب پیدا نشد." });
         }
         return { statusCode: 200, body: "OK" };
       }
@@ -1253,7 +1121,7 @@ exports.handler = async (event) => {
           message_id: messageId,
           reply_markup: { inline_keyboard: [[{ text: "🚫 مسدود کردن فرستنده", callback_data: `ban:${targetId}` }]] },
         });
-        await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✅ مسدودیت برداشته شد." });
+        await tg("answerCallbackQuery", { callback_query_id: cb.id, text: `✅ مسدودیت برداشته شد.` });
         return { statusCode: 200, body: "OK" };
       }
 
@@ -1266,14 +1134,24 @@ exports.handler = async (event) => {
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "🎨 در حال بازسازی پوستر..." });
         try {
           const extracted = cleanText(await extractTextFromPhoto(cb.message.photo));
-          if (!extracted) throw new Error("متنی از عکس استخراج نشد.");
-          await sendGeneratedPoster(chatId, baseUrl, theme, cat, extracted);
+          const encoded = Buffer.from(extracted.slice(0, 1000), "utf8").toString("base64url");
+          const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${encoded}`;
+          const screenshotUrl = `https://image.thum.io/get/width/1080/crop/1080/wait/4/noanimate/${posterPageUrl}`;
+
+          stats.postersCount += 1;
+          await tg("sendPhoto", {
+            chat_id: chatId,
+            photo: screenshotUrl,
+            caption: formatWithSignature(extracted.slice(0, 900), 1020),
+            reply_markup: buildKeyboard({ withBtn: true, isPhoto: false }),
+          });
         } catch (err) {
           await tg("sendMessage", { chat_id: chatId, text: `⚠️ خطا در بازسازی پوستر:\n${err.message}` });
         }
         return { statusCode: 200, body: "OK" };
       }
 
+      // ساخت نهایی پوستر با تم و کتگوری انتخابی
       if (data.startsWith("pgen:")) {
         const [, theme = "glass", cat = "etela"] = data.split(":");
         const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
@@ -1282,21 +1160,32 @@ exports.handler = async (event) => {
           return { statusCode: 200, body: "OK" };
         }
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر..." });
-        await sendGeneratedPoster(chatId, baseUrl, theme, cat, bodyText);
+
+        const encoded = Buffer.from(bodyText.slice(0, 1000), "utf8").toString("base64url");
+        const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${encoded}`;
+        const screenshotUrl = `https://image.thum.io/get/width/1080/crop/1080/wait/4/noanimate/${posterPageUrl}`;
+
+        stats.postersCount += 1;
+        const photoRes = await tg("sendPhoto", {
+          chat_id: chatId,
+          photo: screenshotUrl,
+          caption: formatWithSignature(bodyText.slice(0, 900), 1020),
+          reply_markup: buildKeyboard({ withBtn: true, isPhoto: false }),
+        });
+
+        if (!photoRes.ok) {
+          await tg("sendMessage", {
+            chat_id: chatId,
+            text: "🖼️ پوستر آماده است؛ برای مشاهده با کیفیت اصلی بزن:",
+            reply_markup: { inline_keyboard: [[{ text: "🎨 باز کردن پوستر", url: posterPageUrl }]] },
+          });
+        }
         return { statusCode: 200, body: "OK" };
       }
 
       if (data.startsWith("pollpub:")) {
         const silent = data === "pollpub:1";
         const { question, options } = parsePollPreview(cb.message.text);
-        if (!question || options.length < 2) {
-          await tg("answerCallbackQuery", {
-            callback_query_id: cb.id,
-            text: "سوال یا گزینه‌های نظرسنجی نامعتبر است!",
-            show_alert: true,
-          });
-          return { statusCode: 200, body: "OK" };
-        }
         const res = await tg("sendPoll", {
           chat_id: CHANNEL_ID,
           question,
@@ -1312,12 +1201,6 @@ exports.handler = async (event) => {
             reply_markup: { inline_keyboard: [[{ text: "📊 نظرسنجی منتشر شد", callback_data: "noop" }]] },
           });
           await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✅ نظرسنجی منتشر شد!" });
-        } else {
-          await tg("answerCallbackQuery", {
-            callback_query_id: cb.id,
-            text: `خطا در ارسال نظرسنجی: ${res.description || "نامشخص"}`,
-            show_alert: true,
-          });
         }
         return { statusCode: 200, body: "OK" };
       }
@@ -1341,21 +1224,23 @@ exports.handler = async (event) => {
         const [, bStr, pStr] = data.split(":");
         const isCaption = !cb.message.text && typeof cb.message.caption === "string";
         const bodyText = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
-        if (!bodyText) {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "متنی برای خلاصه‌سازی وجود ندارد!", show_alert: true });
-          return { statusCode: 200, body: "OK" };
-        }
+        if (!bodyText) return { statusCode: 200, body: "OK" };
 
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✂️ در حال خلاصه‌سازی..." });
         try {
           const summary = cleanText(await summarizeWithGemini(bodyText));
-          if (!summary) throw new Error("خلاصه‌ای دریافت نشد.");
           const finalOut = formatWithSignature(summary, isCaption ? 1020 : 4090);
-          const rm = buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" });
-          const editRes = isCaption
-            ? await safeEditCaption(chatId, messageId, finalOut, { reply_markup: rm })
-            : await safeEditText(chatId, messageId, finalOut, { disable_web_page_preview: true, reply_markup: rm });
-          if (!editRes.ok) throw new Error(editRes.description || "خطا در ویرایش پیام");
+          if (isCaption) {
+            await tg("editMessageCaption", {
+              chat_id: chatId, message_id: messageId, caption: finalOut,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          } else {
+            await tg("editMessageText", {
+              chat_id: chatId, message_id: messageId, text: finalOut, disable_web_page_preview: true,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          }
         } catch (err) {
           await tg("sendMessage", { chat_id: chatId, text: `⚠️ خطا در خلاصه‌سازی:\n${err.message}` });
         }
@@ -1366,21 +1251,23 @@ exports.handler = async (event) => {
         const [, bStr, pStr] = data.split(":");
         const isCaption = !cb.message.text && typeof cb.message.caption === "string";
         const bodyText = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
-        if (!bodyText) {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "متنی برای تفکیک وجود ندارد!", show_alert: true });
-          return { statusCode: 200, body: "OK" };
-        }
+        if (!bodyText) return { statusCode: 200, body: "OK" };
 
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "🎯 در حال تفکیک مقاطع..." });
         try {
           const splitted = cleanText(await splitLevelsWithGemini(bodyText));
-          if (!splitted) throw new Error("نتیجه‌ای دریافت نشد.");
           const finalOut = formatWithSignature(splitted, isCaption ? 1020 : 4090);
-          const rm = buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" });
-          const editRes = isCaption
-            ? await safeEditCaption(chatId, messageId, finalOut, { reply_markup: rm })
-            : await safeEditText(chatId, messageId, finalOut, { disable_web_page_preview: true, reply_markup: rm });
-          if (!editRes.ok) throw new Error(editRes.description || "خطا در ویرایش پیام");
+          if (isCaption) {
+            await tg("editMessageCaption", {
+              chat_id: chatId, message_id: messageId, caption: finalOut,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          } else {
+            await tg("editMessageText", {
+              chat_id: chatId, message_id: messageId, text: finalOut, disable_web_page_preview: true,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          }
         } catch (err) {
           await tg("sendMessage", { chat_id: chatId, text: `⚠️ خطا:\n${err.message}` });
         }
@@ -1389,15 +1276,11 @@ exports.handler = async (event) => {
 
       if (data.startsWith("ocr:")) {
         const [, bStr] = data.split(":");
-        if (!cb.message.photo?.length) {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "عکسی پیدا نشد!", show_alert: true });
-          return { statusCode: 200, body: "OK" };
-        }
+        if (!cb.message.photo?.length) return { statusCode: 200, body: "OK" };
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "📸 در حال خواندن متن اصلی عکس..." });
         try {
           stats.ocrCount += 1;
           const extracted = cleanText(await extractTextFromPhoto(cb.message.photo));
-          if (!extracted) throw new Error("متنی در عکس تشخیص داده نشد.");
           await tg("sendMessage", {
             chat_id: chatId,
             text: formatWithSignature(extracted, 4090),
@@ -1415,29 +1298,30 @@ exports.handler = async (event) => {
         const [, bStr, pStr] = data.split(":");
         const isCaption = !cb.message.text && typeof cb.message.caption === "string";
         const bodyText = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
-        if (!bodyText) {
-          await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "متنی برای بازنویسی وجود ندارد!", show_alert: true });
-          return { statusCode: 200, body: "OK" };
-        }
+        if (!bodyText) return { statusCode: 200, body: "OK" };
 
         await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "✨ در حال بازنویسی..." });
         try {
           stats.aiRewrites += 1;
           const rewritten = cleanText(await rewriteWithGemini(bodyText, isCaption));
-          if (!rewritten) throw new Error("متنی از هوش مصنوعی دریافت نشد.");
           const finalOut = formatWithSignature(rewritten, isCaption ? 1020 : 4090);
-          const rm = buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" });
-          const editRes = isCaption
-            ? await safeEditCaption(chatId, messageId, finalOut, { reply_markup: rm })
-            : await safeEditText(chatId, messageId, finalOut, { disable_web_page_preview: true, reply_markup: rm });
-          if (!editRes.ok) throw new Error(editRes.description || "خطا در ویرایش پیام");
+          if (isCaption) {
+            await tg("editMessageCaption", {
+              chat_id: chatId, message_id: messageId, caption: finalOut,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          } else {
+            await tg("editMessageText", {
+              chat_id: chatId, message_id: messageId, text: finalOut, disable_web_page_preview: true,
+              reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" }),
+            });
+          }
         } catch (err) {
           await tg("sendMessage", { chat_id: chatId, text: `⚠️ خطا:\n${err.message}` });
         }
         return { statusCode: 200, body: "OK" };
       }
 
-      await tg("answerCallbackQuery", { callback_query_id: cb.id });
       return { statusCode: 200, body: "OK" };
     }
 
@@ -1458,19 +1342,15 @@ exports.handler = async (event) => {
       if (!msg.reply_to_message || isNaN(mins) || mins < 1) {
         await tg("sendMessage", {
           chat_id: chatId,
-          text: "⏰ روی پیش‌نویس خبر ریپلای کن و تعداد دقیقه رو بنویس؛ مثلاً:\n<code>/schedule 30</code>",
-          parse_mode: "HTML",
+          text: "⏰ روی پیش‌نویس خبر ریپلای کن و تعداد دقیقه رو بنویس؛ مثلاً:\n`/schedule 30`",
         });
         return { statusCode: 200, body: "OK" };
       }
-      const repliedMsg = msg.reply_to_message;
       scheduledQueue.push({
         runAt: Date.now() + mins * 60 * 1000,
         fromChatId: chatId,
-        messageId: repliedMsg.message_id,
+        messageId: msg.reply_to_message.message_id,
         withBtn: true,
-        isCaption: !repliedMsg.text && typeof repliedMsg.caption === "string",
-        rawText: repliedMsg.text || repliedMsg.caption || "",
       });
       await tg("sendMessage", {
         chat_id: chatId,
@@ -1480,9 +1360,8 @@ exports.handler = async (event) => {
     }
 
     if (msg.reply_to_message && textCmd && !textCmd.startsWith("/") && !aiChatMode) {
-      const repliedMsg = msg.reply_to_message;
-      const repliedText = repliedMsg.text || repliedMsg.caption || "";
-      const repliedId = repliedMsg.message_id;
+      const repliedText = msg.reply_to_message.text || msg.reply_to_message.caption || "";
+      const repliedId = msg.reply_to_message.message_id;
 
       const reportMatch = repliedText.match(/آیدی عددی:\s*(\d+)/);
       if (reportMatch) {
@@ -1497,53 +1376,33 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: "OK" };
       }
 
-      if (repliedMsg.from?.is_bot && repliedText.includes(SIGNATURE)) {
-        const cleanedReply = cleanText(textCmd);
+      if (msg.reply_to_message.from?.is_bot && repliedText.includes(SIGNATURE)) {
+        const edited = formatWithSignature(cleanText(textCmd), 4090);
         const pubInfo = publishedChannelMsgMap.get(repliedId);
 
         if (pubInfo) {
-          const edited = formatWithSignature(cleanedReply, pubInfo.isCaption ? 1020 : 4090);
-          const editExtra = { disable_web_page_preview: true };
-          if (pubInfo.replyMarkup) editExtra.reply_markup = pubInfo.replyMarkup;
-
-          const editCalls = [];
-          if (pubInfo.channelMsgId) {
-            editCalls.push(
-              pubInfo.isCaption
-                ? safeEditCaption(CHANNEL_ID, pubInfo.channelMsgId, edited, pubInfo.replyMarkup ? { reply_markup: pubInfo.replyMarkup } : {})
-                : safeEditText(CHANNEL_ID, pubInfo.channelMsgId, edited, editExtra)
-            );
-          }
-          if (pubInfo.backupMsgId && BACKUP_CHANNEL_ID) {
-            editCalls.push(
-              pubInfo.isCaption
-                ? safeEditCaption(BACKUP_CHANNEL_ID, pubInfo.backupMsgId, edited, pubInfo.replyMarkup ? { reply_markup: pubInfo.replyMarkup } : {})
-                : safeEditText(BACKUP_CHANNEL_ID, pubInfo.backupMsgId, edited, editExtra)
-            );
-          }
-
-          const results = await Promise.all(editCalls);
-          const firstSuccess = results.some((r) => r.ok);
-          const firstErr = results.find((r) => !r.ok)?.description || "";
-
+          const editMethod = pubInfo.isCaption ? "editMessageCaption" : "editMessageText";
+          const body = {
+            chat_id: CHANNEL_ID,
+            message_id: pubInfo.channelMsgId,
+            [pubInfo.isCaption ? "caption" : "text"]: edited,
+          };
+          const chRes = await tg(editMethod, body);
           await tg("sendMessage", {
             chat_id: chatId,
-            text: firstSuccess
+            text: chRes.ok
               ? "🔄 متن پست منتشرشده در کانال هم‌زمان ویرایش شد!"
-              : `⚠️ خطا در ویرایش پست کانال: ${firstErr}`,
+              : `⚠️ خطا در ویرایش پست کانال: ${chRes.description || ""}`,
           });
         } else {
-          const isDraftCaption = !repliedMsg.text && (typeof repliedMsg.caption === "string" || Boolean(repliedMsg.photo || repliedMsg.video || repliedMsg.animation || repliedMsg.document));
-          const edited = formatWithSignature(cleanedReply, isDraftCaption ? 1020 : 4090);
-          const rm = buildKeyboard({ withBtn: true, isPhoto: Boolean(repliedMsg.photo) });
-          const editRes = isDraftCaption
-            ? await safeEditCaption(chatId, repliedId, edited, { reply_markup: rm })
-            : await safeEditText(chatId, repliedId, edited, { disable_web_page_preview: true, reply_markup: rm });
-
-          await tg("sendMessage", {
+          await tg("editMessageText", {
             chat_id: chatId,
-            text: editRes.ok ? "✏️ متن پیش‌نویس ویرایش شد." : `⚠️ خطا در ویرایش پیش‌نویس: ${editRes.description || ""}`,
+            message_id: repliedId,
+            text: edited,
+            disable_web_page_preview: true,
+            reply_markup: buildKeyboard({ withBtn: true }),
           });
+          await tg("sendMessage", { chat_id: chatId, text: "✏️ متن پیش‌نویس ویرایش شد." });
         }
         return { statusCode: 200, body: "OK" };
       }
@@ -1551,11 +1410,10 @@ exports.handler = async (event) => {
 
     if (textCmd.startsWith("/btn")) {
       const parts = textCmd.replace(/^\/btn\s*/i, "").trim().split("|").map((s) => s.trim());
-      if (!msg.reply_to_message || parts.length < 2 || !parts[0] || !/^https?:\/\//i.test(parts[1])) {
+      if (!msg.reply_to_message || parts.length < 2 || !/^https?:\/\//i.test(parts[1])) {
         await tg("sendMessage", {
           chat_id: chatId,
-          text: "⚠️ روی پیش‌نویس ریپلای کن و بنویس:\n<code>/btn متن دکمه | https://example.com</code>",
-          parse_mode: "HTML",
+          text: "⚠️ روی پیش‌نویس ریپلای کن و بنویس:\n`/btn متن دکمه | https://example.com`",
         });
         return { statusCode: 200, body: "OK" };
       }
@@ -1611,22 +1469,21 @@ exports.handler = async (event) => {
     if (textCmd === "/img" || textCmd.startsWith("/img ")) {
       const prompt = textCmd.replace(/^\/img\s*/i, "").trim();
       if (!prompt) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "🎨 نمونه:\n<code>/img شیراز بارانی در زمستان</code>",
-          parse_mode: "HTML",
-        });
+        await tg("sendMessage", { chat_id: chatId, text: "🎨 نمونه:\n`/img شیراز بارانی در زمستان`" });
         return { statusCode: 200, body: "OK" };
       }
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "🎨 در حال طراحی عکس..." });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const { base64, mimeType } = await generateImageWithGemini(prompt);
         stats.imagesGenerated += 1;
         await sendBase64Photo(chatId, base64, mimeType, `🎨 ${prompt}`);
-        if (waitMsgId) await tg("deleteMessage", { chat_id: chatId, message_id: waitMsgId });
+        await tg("deleteMessage", { chat_id: chatId, message_id: waitMsg.result.message_id });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ ساخت عکس روی این کلید API در دسترس نیست:\n${err.message}`);
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: `⚠️ ساخت عکس روی این کلید API در دسترس نیست:\n${err.message}`,
+        });
       }
       return { statusCode: 200, body: "OK" };
     }
@@ -1634,23 +1491,21 @@ exports.handler = async (event) => {
     if (textCmd === "/kholase" || textCmd.startsWith("/kholase ")) {
       const body = textCmd.replace(/^\/kholase\s*/i, "").trim();
       if (!body) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "✂️ متن طولانی رو جلوی <code>/kholase</code> بنویس.",
-          parse_mode: "HTML",
-        });
+        await tg("sendMessage", { chat_id: chatId, text: "✂️ متن طولانی رو جلوی `/kholase` بنویس." });
         return { statusCode: 200, body: "OK" };
       }
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "✂️ در حال خلاصه‌سازی..." });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const summary = cleanText(await summarizeWithGemini(body));
-        await safeEditText(chatId, waitMsgId, formatWithSignature(summary, 4090), {
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: formatWithSignature(summary, 4090),
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+        await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: `⚠️ خطا:\n${err.message}` });
       }
       return { statusCode: 200, body: "OK" };
     }
@@ -1674,23 +1529,21 @@ exports.handler = async (event) => {
     if (textCmd === "/fori" || textCmd.startsWith("/fori ")) {
       const note = textCmd.replace(/^\/fori\s*/i, "").trim();
       if (!note) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "⚡ نمونه:\n<code>/fori فردا مدارس ابتدایی شیراز غیرحضوری شد</code>",
-          parse_mode: "HTML",
-        });
+        await tg("sendMessage", { chat_id: chatId, text: "⚡ نمونه:\n`/fori فردا مدارس ابتدایی شیراز غیرحضوری شد`" });
         return { statusCode: 200, body: "OK" };
       }
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "⚡ در حال ساخت خبر فوری..." });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const post = cleanText(await buildBreakingNews(note));
-        await safeEditText(chatId, waitMsgId, formatWithSignature(post, 4090), {
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: formatWithSignature(post, 4090),
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+        await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: `⚠️ خطا:\n${err.message}` });
       }
       return { statusCode: 200, body: "OK" };
     }
@@ -1719,11 +1572,7 @@ exports.handler = async (event) => {
         if (match) targetId = match[1];
       }
       if (!targetId) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "⚠️ روی هدر گزارش ریپلای کن و بزن <code>/ban</code> یا آیدی عددی را جلوی آن بنویس.",
-          parse_mode: "HTML",
-        });
+        await tg("sendMessage", { chat_id: chatId, text: "⚠️ روی هدر گزارش ریپلای کن و بزن `/ban`." });
         return { statusCode: 200, body: "OK" };
       }
       bannedUsers.add(targetId);
@@ -1737,38 +1586,34 @@ exports.handler = async (event) => {
         const match = msg.reply_to_message.text.match(/آیدی عددی:\s*(\d+)/);
         if (match) targetId = match[1];
       }
-      if (!targetId) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "⚠️ روی هدر گزارش ریپلای کن و بزن <code>/unban</code> یا آیدی عددی را جلوی آن بنویس.",
-          parse_mode: "HTML",
-        });
-        return { statusCode: 200, body: "OK" };
+      if (targetId) {
+        bannedUsers.delete(targetId);
+        await tg("sendMessage", { chat_id: chatId, text: `✅ مسدودیت کاربر ${targetId} برداشته شد.` });
       }
-      bannedUsers.delete(targetId);
-      await tg("sendMessage", { chat_id: chatId, text: `✅ مسدودیت کاربر ${targetId} برداشته شد.` });
       return { statusCode: 200, body: "OK" };
     }
 
     if (textCmd === "/status") {
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "🔍 در حال تست کلیدهای API..." });
       const statusText = await checkSystemStatus();
-      await safeEditText(chatId, waitMsg?.result?.message_id, statusText);
+      await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: statusText });
       return { statusCode: 200, body: "OK" };
     }
 
     if (textCmd === "/taghvim") {
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "📅 در حال دریافت تقویم فردا..." });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const cal = await getTomorrowCalendarReport();
-        await safeEditText(chatId, waitMsgId, formatExpandableHtml(cal.title, cal.lines), {
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: formatExpandableHtml(cal.title, cal.lines),
           parse_mode: "HTML",
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+        await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: `⚠️ خطا:\n${err.message}` });
       }
       return { statusCode: 200, body: "OK" };
     }
@@ -1807,32 +1652,25 @@ exports.handler = async (event) => {
 
     if (textCmd === "/tahlil") {
       const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "🔮 در حال نوشتن تحلیل فردا..." });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const analysis = cleanText(await generateTomorrowAnalysis());
-        await safeEditText(chatId, waitMsgId, formatWithSignature(analysis, 4090), {
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: formatWithSignature(analysis, 4090),
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+        await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: `⚠️ خطا:\n${err.message}` });
       }
       return { statusCode: 200, body: "OK" };
     }
 
     if (textCmd === "/poll" || textCmd.startsWith("/poll ")) {
-      const preview = buildPollPreview(textCmd);
-      if (!preview) {
-        await tg("sendMessage", {
-          chat_id: chatId,
-          text: "📊 فرمت صحیح نظرسنجی (سوال و حداقل ۲ گزینه با | جدا شوند):\n<code>/poll فردا مدارس تعطیل می‌شه؟ | بله | نه | فقط ابتدایی</code>",
-          parse_mode: "HTML",
-        });
-        return { statusCode: 200, body: "OK" };
-      }
       await tg("sendMessage", {
         chat_id: chatId,
-        text: preview,
+        text: buildPollPreview(textCmd),
         reply_markup: {
           inline_keyboard: [
             [
@@ -1850,7 +1688,6 @@ exports.handler = async (event) => {
     if (aiChatMode && !textCmd.startsWith("/")) {
       if (msg.photo) {
         const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "💭 در حال بررسی عکس..." });
-        const waitMsgId = waitMsg?.result?.message_id;
         try {
           const { base64Image, mimeType } = await downloadTelegramPhotoBase64(msg.photo);
           const userPrompt = msg.caption?.trim() || "این عکس رو بررسی کن و به فارسی توضیح بده.";
@@ -1858,21 +1695,36 @@ exports.handler = async (event) => {
             [{ text: userPrompt }, { inlineData: { mimeType, data: base64Image } }],
             0.5
           );
-          await safeEditText(chatId, waitMsgId, (reply || "پاسخی دریافت نشد.").slice(0, 4090));
+          await tg("editMessageText", {
+            chat_id: chatId,
+            message_id: waitMsg.result.message_id,
+            text: reply.slice(0, 4090),
+          });
         } catch (err) {
-          await safeEditText(chatId, waitMsgId, `⚠️ خطا در بررسی عکس:\n${err.message}`);
+          await tg("editMessageText", {
+            chat_id: chatId,
+            message_id: waitMsg.result.message_id,
+            text: `⚠️ خطا در بررسی عکس:\n${err.message}`,
+          });
         }
         return { statusCode: 200, body: "OK" };
       }
 
       if (textCmd) {
         const waitMsg = await tg("sendMessage", { chat_id: chatId, text: "💭 در حال پاسخ..." });
-        const waitMsgId = waitMsg?.result?.message_id;
         try {
           const reply = await callGemini([{ text: textCmd }], 0.6);
-          await safeEditText(chatId, waitMsgId, (reply || "پاسخی دریافت نشد.").slice(0, 4090));
+          await tg("editMessageText", {
+            chat_id: chatId,
+            message_id: waitMsg.result.message_id,
+            text: reply.slice(0, 4090),
+          });
         } catch (err) {
-          await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+          await tg("editMessageText", {
+            chat_id: chatId,
+            message_id: waitMsg.result.message_id,
+            text: `⚠️ خطا:\n${err.message}`,
+          });
         }
         return { statusCode: 200, body: "OK" };
       }
@@ -1885,15 +1737,17 @@ exports.handler = async (event) => {
         text: "🎙 در حال تبدیل ویس به خبر...",
         reply_to_message_id: msg.message_id,
       });
-      const waitMsgId = waitMsg?.result?.message_id;
       try {
         const newsText = cleanText(await voiceToNewsPost(msg.voice));
-        await safeEditText(chatId, waitMsgId, formatWithSignature(newsText, 4090), {
+        await tg("editMessageText", {
+          chat_id: chatId,
+          message_id: waitMsg.result.message_id,
+          text: formatWithSignature(newsText, 4090),
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
       } catch (err) {
-        await safeEditText(chatId, waitMsgId, `⚠️ خطا:\n${err.message}`);
+        await tg("editMessageText", { chat_id: chatId, message_id: waitMsg.result.message_id, text: `⚠️ خطا:\n${err.message}` });
       }
       return { statusCode: 200, body: "OK" };
     }

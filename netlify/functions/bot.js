@@ -6,7 +6,7 @@ const LOGO_URL =
   process.env.LOGO_URL ||
   "https://raw.githubusercontent.com/parsapejman11-creator/tatilifars-bot-/main/1796460018947.png";
 
-const SOURCE_CHANNELS = (process.env.SOURCE_CHANNELS || "akhbarfars,My_Mdrese")
+const SOURCE_CHANNELS = (process.env.SOURCE_CHANNELS || "akhbarfars,HamClassiMan,knkr_ir")
   .split(",")
   .map((c) => c.trim().replace(/^@/, ""))
   .filter(Boolean);
@@ -394,8 +394,37 @@ async function callGemini(parts, temperature = 0.3, modelOverride = null) {
 }
 
 // ==========================================
-// سیستم پایش خودکار کانال‌های خبری (حالت خواب)
+// سیستم پایش خودکار کانال‌های خبری + سپر ضدتکراری هوشمند
 // ==========================================
+async function fetchOwnChannelRecentTexts(limit = 8) {
+  const ownUser = CHANNEL_ID.replace(/^@/, "").trim();
+  if (!ownUser || /^-?\d+$/.test(ownUser)) return [];
+
+  try {
+    const res = await fetch(`https://t.me/s/${ownUser}`, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const blocks = html.split("tgme_widget_message_wrap").slice(1);
+    const texts = [];
+
+    for (const block of blocks) {
+      const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+      if (!textMatch) continue;
+      const rawText = decodeHtmlEntities(
+        textMatch[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+      ).trim();
+      const cleaned = stripSignature(rawText);
+      if (cleaned.length >= 15) texts.push(cleaned.slice(0, 350));
+    }
+
+    return texts.slice(-limit);
+  } catch {
+    return [];
+  }
+}
+
 async function fetchRecentChannelPosts(channelUsername, windowMinutes = 18) {
   const res = await fetch(`https://t.me/s/${channelUsername}`, {
     headers: { "User-Agent": "Mozilla/5.0" },
@@ -434,14 +463,24 @@ function matchesClosureKeywords(text) {
   return hasRegion && hasClosure;
 }
 
-async function verifyAndRewriteAutoNews(rawText) {
+async function verifyAndRewriteAutoNews(rawText, existingChannelPosts = []) {
+  const existingBlock =
+    existingChannelPosts.length > 0
+      ? existingChannelPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n")
+      : "پست اخیری ثبت نشده است.";
+
   const prompt = `متن زیر از یک کانال خبری دریافت شده است. آن را با دقت بررسی کن:
 1. آیا این متن یک خبر رسمی، قطعی و مهم درباره تعطیلی، غیرحضوری یا مجازی شدن مدارس یا دانشگاه‌های «استان فارس / شیراز» یا «سراسر کشور» است؟
-2. اگر فقط شایعه، درخواست مردمی، سوال، تحلیل، یا مربوط به استان دیگری (غیر از فارس و غیر از سراسری) است، فقط و فقط کلمه انگلیسی NO را برگردان.
-3. اگر خبر رسمی و قطعی درباره فارس یا سراسری است، آن را به صورت یک پست خبری رسمی، کوتاه و خوانا با تیتر مناسب برای کانال «تعطیلی مدارس شیراز و فارس» بازنویسی کن (بدون نام کانال منبع، بدون مارک‌داون ** و بدون امضا).
+2. لیست آخرین پست‌های منتشرشده در کانال خودمان را هم ببین. آیا همین خبر (حتی با ادبیات و جمله‌بندی متفاوت) قبلاً در کانال خودمان منتشر شده است؟
+3. اگر خبر رسمی و قطعی درباره فارس/سراسری نیست، یا فقط شایعه/سوال/مربوط به استان دیگری است، یا مفهوم آن قبلاً در پست‌های اخیر کانال خودمان منتشر شده است، فقط و فقط کلمه انگلیسی NO را برگردان.
+4. اگر خبر جدید، رسمی و قطعی درباره فارس یا سراسری است و در پست‌های اخیر ما وجود ندارد، آن را به صورت یک پست خبری رسمی، کوتاه و خوانا با تیتر مناسب برای کانال «تعطیلی مدارس شیراز و فارس» بازنویسی کن (بدون نام کانال منبع، بدون مارک‌داون ** و بدون امضا).
 
-متن:
+آخرین پست‌های کانال خودمان:
+${existingBlock}
+
+متن خبر جدید:
 ${rawText}`;
+
   const out = await callGemini([{ text: prompt }], 0.15);
   if (!out || /^NO\b/i.test(out.trim())) return null;
   return cleanText(out);
@@ -451,6 +490,9 @@ async function runAutoMonitor({ forceAutoPublish = false, windowMinutes = 18 } =
   let checkedCount = 0;
   let foundCount = 0;
   const shouldAutoPublish = forceAutoPublish || sleepMode;
+
+  // خواندن آخرین پست‌های کانال خودمان برای جلوگیری از ارسال خبر تکراری
+  const ownRecentPosts = await fetchOwnChannelRecentTexts(8);
 
   for (const ch of SOURCE_CHANNELS) {
     let posts = [];
@@ -470,7 +512,7 @@ async function runAutoMonitor({ forceAutoPublish = false, windowMinutes = 18 } =
 
       let rewritten = null;
       try {
-        rewritten = await verifyAndRewriteAutoNews(post.text);
+        rewritten = await verifyAndRewriteAutoNews(post.text, ownRecentPosts);
       } catch {
         continue;
       }
@@ -479,6 +521,9 @@ async function runAutoMonitor({ forceAutoPublish = false, windowMinutes = 18 } =
       foundCount += 1;
       stats.autoFound += 1;
       rememberNews(rewritten);
+      // اضافه کردن فوری به لیست پست‌های خودمان تا کانال‌های بعدی در همین اجرا تکراری نفرستند
+      ownRecentPosts.push(rewritten.slice(0, 350));
+
       const finalPost = formatWithSignature(rewritten, 4090);
 
       if (shouldAutoPublish) {
@@ -762,6 +807,7 @@ async function checkSystemStatus() {
     `🤖 مدل فعال: ${modelId}`,
     `🌙 حالت خواب (انتشار خودکار): ${sleepMode ? "روشن ✅" : "خاموش"}`,
     `📡 کانال‌های پایش: ${SOURCE_CHANNELS.map((c) => "@" + c).join(" ، ")}`,
+    `🛡 سپر ضدتکراری هوشمند: فعال ✅`,
     `🔑 کلیدهای سالم: ${healthyCount} از ${keyItems.length}`,
     `⏰ صف زمان‌بندی: ${scheduledQueue.length} پست`,
     `🚫 مسدودشده‌ها: ${bannedUsers.size} نفر`,
@@ -1062,7 +1108,6 @@ exports.handler = async (event) => {
   if (event.httpMethod === "GET") {
     const q = event.queryStringParameters || {};
 
-    // اجرای پایش خودکار توسط Cron
     if (q.cron === "1") {
       const result = await runAutoMonitor({
         forceAutoPublish: q.auto === "1",
@@ -1511,7 +1556,6 @@ exports.handler = async (event) => {
     const chatId = msg.chat.id;
     const textCmd = (msg.text || "").trim();
 
-    // دستور حالت خواب (انتشار خودکار)
     if (textCmd === "/sleep") {
       sleepMode = !sleepMode;
       await tg("sendMessage", {
@@ -1523,7 +1567,6 @@ exports.handler = async (event) => {
       return { statusCode: 200, body: "OK" };
     }
 
-    // دستور پایش دستی فوری
     if (textCmd === "/check") {
       const waitMsg = await tg("sendMessage", {
         chat_id: chatId,

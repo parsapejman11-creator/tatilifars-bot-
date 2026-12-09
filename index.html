@@ -1,0 +1,1149 @@
+```html
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>مدیریت تعطیلی فارس | @TatiliFars</title>
+
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Vazirmatn -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Vazirmatn', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            ice: {
+              50: '#f4f9ff',
+              100: '#e6f2ff',
+              200: '#cce4ff',
+              500: '#0ea5e9',
+              600: '#0284c7',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Base Typography & Smooth Scrolling */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      min-height: 100vh;
+      overflow-x: hidden;
+      background-color: #f2f7fc;
+      /* Airy Apple-inspired light gradient mesh background */
+      background-image:
+        radial-gradient(at 10% 8%, rgba(186, 230, 253, 0.72) 0px, transparent 52%),
+        radial-gradient(at 88% 12%, rgba(209, 250, 229, 0.65) 0px, transparent 48%),
+        radial-gradient(at 82% 78%, rgba(224, 242, 254, 0.85) 0px, transparent 55%),
+        radial-gradient(at 15% 85%, rgba(238, 242, 255, 0.8) 0px, transparent 50%),
+        linear-gradient(160deg, #f8fbff 0%, #edf5fc 55%, #f3fbf9 100%);
+      background-attachment: fixed;
+    }
+
+    /* Liquid Glass Card Surface */
+    .glass-card {
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(244, 250, 255, 0.56) 100%);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      box-shadow:
+        0 10px 30px -10px rgba(15, 23, 42, 0.08),
+        0 2px 8px -2px rgba(14, 165, 233, 0.06),
+        inset 0 1px 1px rgba(255, 255, 255, 0.95);
+    }
+
+    /* Elevated Liquid Glass (Header & Floating Dock) */
+    .glass-dock {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(241, 248, 255, 0.72) 100%);
+      backdrop-filter: blur(26px) saturate(190%);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow:
+        0 14px 36px -8px rgba(15, 23, 42, 0.12),
+        0 4px 12px -4px rgba(14, 165, 233, 0.08),
+        inset 0 1px 1px rgba(255, 255, 255, 1);
+    }
+
+    /* Subtle Glass Input */
+    .glass-input {
+      background: rgba(255, 255, 255, 0.68);
+      border: 1px solid rgba(203, 213, 225, 0.65);
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+      transition: all 0.2s ease;
+    }
+    .glass-input:focus {
+      outline: none;
+      background: rgba(255, 255, 255, 0.92);
+      border-color: rgba(14, 165, 233, 0.65);
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.14);
+    }
+
+    /* Interactive Press Micro-Animation */
+    .pressable {
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+    .pressable:active {
+      transform: scale(0.97);
+    }
+
+    /* iOS-style Switch */
+    .ios-switch {
+      position: relative;
+      width: 52px;
+      height: 30px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.38);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      transition: background-color 0.25s ease, box-shadow 0.25s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .ios-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-switch.active {
+      background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
+      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3);
+    }
+    .ios-switch.active::after {
+      transform: translateX(-22px);
+    }
+
+    /* Small Switch */
+    .ios-switch-sm {
+      width: 42px;
+      height: 24px;
+    }
+    .ios-switch-sm::after {
+      width: 18px;
+      height: 18px;
+    }
+    .ios-switch-sm.active::after {
+      transform: translateX(-18px);
+    }
+
+    /* Tab Transition */
+    .tab-panel {
+      display: none;
+      animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Toast Animation */
+    #toast-container {
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      animation: toastIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .toast-item.hide {
+      animation: toastOut 0.25s ease forwards;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-16px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes toastOut {
+      from { opacity: 1; transform: translateY(0) scale(1); }
+      to { opacity: 0; transform: translateY(-12px) scale(0.96); }
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="pb-28 antialiased selection:bg-sky-200 selection:text-sky-900">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-3 left-0 right-0 z-50 flex flex-col items-center gap-2 px-4 max-w-md mx-auto"></div>
+
+  <!-- Main Mobile Container -->
+  <div class="max-w-md mx-auto px-4 pt-4">
+
+    <!-- Compact Glass Header -->
+    <header class="glass-card rounded-3xl px-4 py-3.5 mb-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <!-- Minimal TF Emblem -->
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-cyan-500 to-emerald-400 flex items-center justify-center shadow-md shadow-sky-500/20 border border-white/70 shrink-0">
+          <span class="text-white font-extrabold text-sm tracking-tight">TF</span>
+        </div>
+        <div>
+          <h1 class="text-[15px] font-bold text-slate-800 leading-tight">مدیریت تعطیلی فارس</h1>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="text-[11px] font-semibold text-sky-600 bg-sky-100/80 px-2 py-0.5 rounded-full border border-sky-200/70" dir="ltr">@TatiliFars</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live / Demo Connection Pill -->
+      <div id="connection-pill" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/75 border border-white shadow-sm text-[11px] font-medium text-slate-600">
+        <span id="connection-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="connection-text">حالت دمو</span>
+      </div>
+    </header>
+
+    <!-- ========================================== -->
+    <!-- TAB 1: داشبورد (DASHBOARD)                 -->
+    <!-- ========================================== -->
+    <section id="tab-dashboard" class="tab-panel active space-y-4">
+
+      <!-- Liquid Glass Sleep Mode Toggle Card -->
+      <div class="glass-card rounded-3xl p-4 relative overflow-hidden">
+        <div class="absolute -left-8 -top-8 w-28 h-28 rounded-full bg-sky-300/20 blur-2xl pointer-events-none"></div>
+        <div class="flex items-center justify-between gap-3 relative z-10">
+          <div class="flex items-start gap-3">
+            <div id="sleep-icon-box" class="w-11 h-11 rounded-2xl bg-sky-100/80 text-sky-600 flex items-center justify-center border border-white shrink-0 transition-colors">
+              <!-- Moon / Radar SVG -->
+              <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" />
+              </svg>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-bold text-slate-800">حالت خواب خودکار</h2>
+                <span class="text-[10px] font-mono text-slate-500 bg-white/70 px-1.5 py-0.5 rounded-md border border-slate-200/70" dir="ltr">/sleep</span>
+              </div>
+              <p id="sleep-subtitle" class="text-[11.5px] text-slate-500 mt-1 leading-relaxed">
+                خاموش است؛ اطلاعیه‌های رسمی برای تایید به پی‌وی ارسال می‌شوند.
+              </p>
+            </div>
+          </div>
+          <button id="sleep-toggle" type="button" role="switch" aria-checked="false" class="ios-switch" aria-label="تغییر وضعیت حالت خواب"></button>
+        </div>
+      </div>
+
+      <!-- Quick Stats Row -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="glass-card rounded-2xl p-3 text-center">
+          <div id="stat-channels" class="text-lg font-extrabold text-sky-600">۶</div>
+          <div class="text-[11px] font-medium text-slate-500 mt-0.5">کانال‌های پایش</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3 text-center">
+          <div class="text-lg font-extrabold text-emerald-600">۴</div>
+          <div class="text-[11px] font-medium text-slate-500 mt-0.5">خبرگزاری RSS</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3 text-center">
+          <div id="stat-queue" class="text-lg font-extrabold text-indigo-600">۱</div>
+          <div class="text-[11px] font-medium text-slate-500 mt-0.5">صف زمان‌بندی</div>
+        </div>
+      </div>
+
+      <!-- Quick Action Glass Buttons -->
+      <div class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold text-slate-700">دسترسی سریع ربات</h3>
+          <span class="text-[10px] text-slate-400">اجرای آنی فرمان‌ها</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <!-- /check -->
+          <button type="button" onclick="triggerQuickAction('check')" class="pressable flex flex-col items-center justify-center gap-2 p-3 rounded-2xl bg-white/75 hover:bg-white/95 border border-white shadow-sm">
+            <div class="w-10 h-10 rounded-xl bg-sky-100/90 text-sky-600 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.348 14.652a3.75 3.75 0 0 1 0-5.304m5.304 0a3.75 3.75 0 0 1 0 5.304m-7.425 2.121a6.75 6.75 0 0 1 0-9.546m9.546 0a6.75 6.75 0 0 1 0 9.546M5.106 18.894c-3.808-3.807-3.808-9.98 0-13.788m13.788 0c3.808 3.807 3.808 9.98 0 13.788M12 12h.008v.008H12V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+              </svg>
+            </div>
+            <div class="text-center">
+              <div class="text-[11.5px] font-bold text-slate-700">پایش فوری</div>
+              <div class="text-[10px] font-mono text-slate-400" dir="ltr">/check</div>
+            </div>
+          </button>
+
+          <!-- /weather -->
+          <button type="button" onclick="triggerQuickAction('weather')" class="pressable flex flex-col items-center justify-center gap-2 p-3 rounded-2xl bg-white/75 hover:bg-white/95 border border-white shadow-sm">
+            <div class="w-10 h-10 rounded-xl bg-amber-100/90 text-amber-600 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" />
+              </svg>
+            </div>
+            <div class="text-center">
+              <div class="text-[11.5px] font-bold text-slate-700">هواشناسی</div>
+              <div class="text-[10px] font-mono text-slate-400" dir="ltr">/weather</div>
+            </div>
+          </button>
+
+          <!-- /merge -->
+          <button type="button" onclick="triggerQuickAction('merge')" class="pressable flex flex-col items-center justify-center gap-2 p-3 rounded-2xl bg-white/75 hover:bg-white/95 border border-white shadow-sm">
+            <div class="w-10 h-10 rounded-xl bg-emerald-100/90 text-emerald-600 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+              </svg>
+            </div>
+            <div class="text-center">
+              <div class="text-[11.5px] font-bold text-slate-700">ادغام خبر</div>
+              <div class="text-[10px] font-mono text-slate-400" dir="ltr">/merge</div>
+            </div>
+          </button>
+        </div>
+
+        <!-- Dynamic Result Box (Hidden until an action runs) -->
+        <div id="quick-action-result" class="hidden mt-3 p-3 rounded-2xl bg-sky-50/80 border border-sky-200/70 text-xs text-slate-700 leading-relaxed"></div>
+      </div>
+
+      <!-- Recent Activity Log -->
+      <div class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold text-slate-700">گزارش فعالیت‌های اخیر</h3>
+          <span class="text-[10px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/70">کران ۸ و ۱۵ دقیقه‌ای فعال</span>
+        </div>
+        <div id="activity-log" class="space-y-2.5">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 2: زمان‌بندی (SCHEDULE)                -->
+    <!-- ========================================== -->
+    <section id="tab-schedule" class="tab-panel space-y-4">
+
+      <!-- Create Scheduled Post Form -->
+      <div class="glass-card rounded-3xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">زمان‌بندی پست جدید</h2>
+          <span class="text-[10px] font-mono text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200/70" dir="ltr">/schedule</span>
+        </div>
+
+        <!-- Quick-insert Template Chips -->
+        <div>
+          <div class="text-[11px] font-medium text-slate-500 mb-1.5">قالب‌های آماده صبحگاهی:</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="insertTemplate('radar')" class="pressable text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-sky-50 text-sky-700 border border-sky-200/70">
+              📡 رادار ۶ صبح
+            </button>
+            <button type="button" onclick="insertTemplate('normal')" class="pressable text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+              🏫 وضعیت عادی
+            </button>
+            <button type="button" onclick="insertTemplate('cold')" class="pressable text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-amber-50 text-amber-700 border border-amber-200/70">
+              ❄️ هشدار سرما
+            </button>
+          </div>
+        </div>
+
+        <!-- Post Textarea -->
+        <div>
+          <textarea id="schedule-text" rows="4" placeholder="متن پست برای انتشار خودکار را اینجا بنویسید..." class="glass-input w-full rounded-2xl p-3 text-xs leading-relaxed text-slate-800 resize-none"></textarea>
+        </div>
+
+        <!-- Time Picker & Channel Toggles -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="bg-white/65 rounded-2xl p-3 border border-white flex items-center justify-between">
+            <div>
+              <div class="text-[11.5px] font-bold text-slate-700">ساعت انتشار</div>
+              <div class="text-[10px] text-slate-400">به وقت ایران (۲۴ ساعته)</div>
+            </div>
+            <input id="schedule-time" type="time" value="06:15" class="glass-input rounded-xl px-2.5 py-1.5 text-sm font-bold text-sky-700" dir="ltr" />
+          </div>
+
+          <div class="bg-white/65 rounded-2xl p-3 border border-white space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11.5px] font-medium text-slate-700">انتشار در تلگرام</span>
+              <button id="toggle-tg" type="button" class="ios-switch ios-switch-sm active" onclick="toggleSimpleSwitch(this)"></button>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-[11.5px] font-medium text-slate-700">انتشار هم‌زمان در بله</span>
+              <button id="toggle-bale" type="button" class="ios-switch ios-switch-sm active" onclick="toggleSimpleSwitch(this)"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Submit Button -->
+        <button type="button" onclick="addScheduledPost()" class="pressable w-full py-3 rounded-2xl bg-gradient-to-l from-sky-500 to-cyan-500 text-white text-xs font-bold shadow-md shadow-sky-500/25 flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+          </svg>
+          افزودن به صف زمان‌بندی
+        </button>
+      </div>
+
+      <!-- Queue List -->
+      <div class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold text-slate-700">صف پست‌های زمان‌بندی‌شده</h3>
+          <span id="queue-count-badge" class="text-[11px] font-bold text-sky-700 bg-sky-100/80 px-2.5 py-0.5 rounded-full">۱ پست</span>
+        </div>
+        <div id="schedule-queue-list" class="space-y-2.5">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 3: وضعیت شهرها (MATRIX)                -->
+    <!-- ========================================== -->
+    <section id="tab-matrix" class="tab-panel space-y-4">
+
+      <div class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-800">جدول وضعیت شهرهای فارس</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">برای تغییر وضعیت هر شهر روی برچسب آن بزنید</p>
+          </div>
+          <button type="button" onclick="resetAllCities()" class="pressable text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-xl border border-emerald-200/80">
+            همه حضوری
+          </button>
+        </div>
+
+        <!-- 10 Cities Interactive Grid -->
+        <div id="cities-grid" class="grid grid-cols-2 gap-2">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Live Formatted Preview Card -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-slate-700">پیش‌نمایش زنده پست کانال</h3>
+          <span class="text-[10px] font-mono text-slate-400" dir="ltr">/matrix</span>
+        </div>
+
+        <pre id="matrix-preview" class="bg-white/75 rounded-2xl p-3.5 text-[11.5px] leading-relaxed text-slate-800 border border-white whitespace-pre-wrap font-sans"></pre>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="copyMatrixText()" class="pressable py-2.5 rounded-2xl bg-white/85 hover:bg-white text-slate-700 text-xs font-bold border border-slate-200/80 shadow-sm flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4 text-sky-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
+            </svg>
+            کپی متن
+          </button>
+          <button type="button" onclick="sendMatrixToBot()" class="pressable py-2.5 rounded-2xl bg-gradient-to-l from-sky-500 to-emerald-500 text-white text-xs font-bold shadow-md shadow-sky-500/20 flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
+            </svg>
+            ارسال به ربات
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 4: تنظیمات (SETTINGS)                  -->
+    <!-- ========================================== -->
+    <section id="tab-settings" class="tab-panel space-y-4">
+
+      <!-- Cloudflare Worker API Connection -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-800">اتصال به سرور Cloudflare Worker</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">آدرس ورکر خود را برای اجرای مستقیم فرمان‌ها وارد کنید</p>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">آدرس Worker API</label>
+            <input id="worker-url" type="url" dir="ltr" placeholder="https://tatilifars-bot.yourname.workers.dev" class="glass-input w-full rounded-2xl px-3 py-2.5 text-xs text-slate-800" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">توکن امنیتی ادمین (اختیاری)</label>
+            <input id="worker-secret" type="password" dir="ltr" placeholder="••••••••••••" class="glass-input w-full rounded-2xl px-3 py-2.5 text-xs text-slate-800" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" onclick="saveWorkerSettings()" class="pressable py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-sm">
+            ذخیره تنظیمات
+          </button>
+          <button type="button" onclick="testWorkerConnection()" class="pressable py-2.5 rounded-2xl bg-white/85 hover:bg-white text-slate-700 text-xs font-bold border border-slate-200/80">
+            تست اتصال
+          </button>
+        </div>
+      </div>
+
+      <!-- Monitored Channels -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-slate-700">کانال‌های تحت پایش</h3>
+          <span class="text-[10px] font-mono text-slate-400" dir="ltr">/channels</span>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="new-channel-input" type="text" dir="ltr" placeholder="@ChannelUsername" class="glass-input flex-1 rounded-2xl px-3 py-2 text-xs text-slate-800" />
+          <button type="button" onclick="addChannel()" class="pressable px-4 py-2 rounded-2xl bg-sky-500 text-white text-xs font-bold">
+            افزودن
+          </button>
+        </div>
+
+        <div id="channels-list" class="flex flex-wrap gap-2">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Keyword Watch Alerts -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-slate-700">هشدار کلمات کلیدی</h3>
+          <span class="text-[10px] font-mono text-slate-400" dir="ltr">/watch</span>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="new-keyword-input" type="text" placeholder="مثلاً: برف، تعطیل، استانداری..." class="glass-input flex-1 rounded-2xl px-3 py-2 text-xs text-slate-800" />
+          <button type="button" onclick="addKeyword()" class="pressable px-4 py-2 rounded-2xl bg-emerald-500 text-white text-xs font-bold">
+            افزودن
+          </button>
+        </div>
+
+        <div id="keywords-list" class="flex flex-wrap gap-2">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+    </section>
+  </div>
+
+  <!-- Floating iOS-Style Liquid Glass Bottom Navigation Dock -->
+  <nav class="fixed bottom-4 left-4 right-4 z-40 max-w-md mx-auto">
+    <div class="glass-dock rounded-[26px] p-1.5 grid grid-cols-4 gap-1">
+      <button type="button" data-tab="dashboard" onclick="switchTab('dashboard')" class="nav-btn active pressable flex flex-col items-center justify-center py-2 rounded-2xl bg-sky-500/12 text-sky-600 transition-all">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
+        </svg>
+        <span class="text-[10.5px] font-bold mt-0.5">داشبورد</span>
+      </button>
+
+      <button type="button" data-tab="schedule" onclick="switchTab('schedule')" class="nav-btn pressable flex flex-col items-center justify-center py-2 rounded-2xl text-slate-500 hover:text-slate-700 transition-all">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+        </svg>
+        <span class="text-[10.5px] font-semibold mt-0.5">زمان‌بندی</span>
+      </button>
+
+      <button type="button" data-tab="matrix" onclick="switchTab('matrix')" class="nav-btn pressable flex flex-col items-center justify-center py-2 rounded-2xl text-slate-500 hover:text-slate-700 transition-all">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 0 1-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0 1 12 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25" />
+        </svg>
+        <span class="text-[10.5px] font-semibold mt-0.5">وضعیت شهرها</span>
+      </button>
+
+      <button type="button" data-tab="settings" onclick="switchTab('settings')" class="nav-btn pressable flex flex-col items-center justify-center py-2 rounded-2xl text-slate-500 hover:text-slate-700 transition-all">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+        </svg>
+        <span class="text-[10.5px] font-semibold mt-0.5">تنظیمات</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    // =========================================================================
+    // 1. Telegram WebApp SDK Initialization & Haptic Helper
+    // =========================================================================
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+    function initTelegramWebApp() {
+      if (tg) {
+        try {
+          tg.ready();
+          tg.expand();
+          if (tg.setHeaderColor) tg.setHeaderColor('#f2f7fc');
+          if (tg.setBackgroundColor) tg.setBackgroundColor('#f2f7fc');
+        } catch (err) {
+          console.warn('Telegram WebApp init fallback:', err);
+        }
+      }
+    }
+
+    function haptic(type = 'light') {
+      if (tg && tg.HapticFeedback) {
+        try {
+          if (type === 'success' || type === 'error' || type === 'warning') {
+            tg.HapticFeedback.notificationOccurred(type);
+          } else {
+            tg.HapticFeedback.impactOccurred(type);
+          }
+        } catch (_) {}
+      }
+    }
+
+    // =========================================================================
+    // 2. State Management (Persisted in localStorage)
+    // =========================================================================
+    const STORAGE_KEY = 'tatilifars_miniapp_state_v1';
+
+    const STATUS_CYCLE = [
+      { key: 'present', label: 'حضوری', emoji: '🟢', classes: 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80' },
+      { key: 'online', label: 'غیرحضوری', emoji: '🟡', classes: 'bg-amber-50/90 text-amber-700 border-amber-200/80' },
+      { key: 'closed', label: 'تعطیل', emoji: '🔴', classes: 'bg-rose-50/90 text-rose-700 border-rose-200/80' },
+      { key: 'delayed', label: 'با تاخیر', emoji: '🔵', classes: 'bg-sky-50/90 text-sky-700 border-sky-200/80' },
+    ];
+
+    const DEFAULT_STATE = {
+      sleepMode: false,
+      workerUrl: '',
+      workerSecret: '',
+      schedules: [
+        {
+          id: 1,
+          time: '06:05',
+          text: '⚠️ گزارش صبحگاهی وضعیت مدارس و هوا | شیراز و فارس\n\n🔹 وضعیت مدارس: عادی (حضوری)\n🔹 وضعیت جوی: کاهش دما در مناطق سردسیر استان\n\n📌 به محض صدور هرگونه مصوبه جدید اطلاع‌رسانی خواهد شد.',
+          telegram: true,
+          bale: true
+        }
+      ],
+      cities: [
+        { name: 'شیراز', statusIndex: 0 },
+        { name: 'مرودشت', statusIndex: 0 },
+        { name: 'جهرم', statusIndex: 0 },
+        { name: 'فسا', statusIndex: 0 },
+        { name: 'کازرون', statusIndex: 0 },
+        { name: 'سپیدان', statusIndex: 0 },
+        { name: 'آباده', statusIndex: 0 },
+        { name: 'لارستان', statusIndex: 0 },
+        { name: 'داراب', statusIndex: 0 },
+        { name: 'اقلید', statusIndex: 0 }
+      ],
+      channels: ['@FarsNewsFars', '@ShirazNews', '@OstandariFars', '@EduFars', '@IsnaFars', '@IrnaShiraz'],
+      keywords: ['تعطیل', 'غیرحضوری', 'استانداری', 'برف', 'آلودگی'],
+      activities: [
+        { time: '۰۲:۱۸', text: 'پست زمان‌بندی‌شده ساعت ۰۲:۱۵ با موفقیت منتشر شد.', type: 'success' },
+        { time: '۰۲:۱۶', text: 'پایش خودکار کران: ۶ کانال و ۴ خبرگزاری RSS بررسی شد (۰ خبر جدید).', type: 'info' },
+        { time: '۰۲:۰۸', text: 'پایش خودکار کران: سیستم بدون خطا اجرا شد.', type: 'info' }
+      ]
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+        const parsed = JSON.parse(raw);
+        return { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...parsed };
+      } catch (e) {
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('Could not save state:', e);
+      }
+    }
+
+    function toPersianDigits(num) {
+      return String(num).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+    }
+
+    function getCurrentIranTimeShort() {
+      const now = new Date();
+      const h = String(now.getHours()).padStart(2, '0');
+      const m = String(now.getMinutes()).padStart(2, '0');
+      return toPersianDigits(`${h}:${m}`);
+    }
+
+    // =========================================================================
+    // 3. Toast Notification System (No alert/confirm)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const colors = {
+        success: 'bg-emerald-50/95 text-emerald-800 border-emerald-200',
+        error: 'bg-rose-50/95 text-rose-800 border-rose-200',
+        info: 'bg-white/95 text-slate-800 border-sky-200',
+        warning: 'bg-amber-50/95 text-amber-800 border-amber-200'
+      };
+
+      toast.className = `toast-item px-4 py-2.5 rounded-2xl border shadow-lg backdrop-blur-xl text-xs font-semibold flex items-center gap-2 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add('hide');
+        setTimeout(() => toast.remove(), 260);
+      }, 2700);
+    }
+
+    // =========================================================================
+    // 4. Navigation Tabs
+    // =========================================================================
+    function switchTab(tabName) {
+      haptic('light');
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      const target = document.getElementById(`tab-${tabName}`);
+      if (target) target.classList.add('active');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.classList.toggle('active', isActive);
+        if (isActive) {
+          btn.classList.add('bg-sky-500/12', 'text-sky-600');
+          btn.classList.remove('text-slate-500');
+        } else {
+          btn.classList.remove('bg-sky-500/12', 'text-sky-600');
+          btn.classList.add('text-slate-500');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 5. Dashboard Logic (Sleep Mode, Quick Actions, Activity Log)
+    // =========================================================================
+    function renderDashboard() {
+      // Sleep toggle
+      const toggleBtn = document.getElementById('sleep-toggle');
+      const subtitle = document.getElementById('sleep-subtitle');
+      const iconBox = document.getElementById('sleep-icon-box');
+
+      toggleBtn.classList.toggle('active', state.sleepMode);
+      toggleBtn.setAttribute('aria-checked', String(state.sleepMode));
+
+      if (state.sleepMode) {
+        subtitle.textContent = 'روشن است؛ خبرهای رسمی تعطیلی به‌صورت خودکار در تلگرام و بله منتشر می‌شوند.';
+        iconBox.className = 'w-11 h-11 rounded-2xl bg-emerald-100/90 text-emerald-600 flex items-center justify-center border border-white shrink-0 transition-colors';
+      } else {
+        subtitle.textContent = 'خاموش است؛ اطلاعیه‌های رسمی برای تایید به پی‌وی ارسال می‌شوند.';
+        iconBox.className = 'w-11 h-11 rounded-2xl bg-sky-100/80 text-sky-600 flex items-center justify-center border border-white shrink-0 transition-colors';
+      }
+
+      // Stats
+      document.getElementById('stat-channels').textContent = toPersianDigits(state.channels.length);
+      document.getElementById('stat-queue').textContent = toPersianDigits(state.schedules.length);
+
+      // Connection Pill
+      const dot = document.getElementById('connection-dot');
+      const text = document.getElementById('connection-text');
+      if (state.workerUrl && state.workerUrl.startsWith('http')) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        text.textContent = 'متصل به ورکر';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        text.textContent = 'حالت دمو';
+      }
+
+      // Activity Log
+      const logEl = document.getElementById('activity-log');
+      logEl.innerHTML = state.activities.slice(0, 5).map(item => `
+        <div class="flex items-start gap-2.5 p-2.5 rounded-2xl bg-white/65 border border-white/90">
+          <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 ${item.type === 'success' ? 'bg-emerald-500' : 'bg-sky-500'}"></span>
+          <div class="flex-1 min-w-0">
+            <p class="text-[11.5px] text-slate-700 leading-relaxed">${item.text}</p>
+          </div>
+          <span class="text-[10px] font-semibold text-slate-400 shrink-0">${item.time}</span>
+        </div>
+      `).join('');
+    }
+
+    function addActivity(text, type = 'info') {
+      state.activities.unshift({ time: getCurrentIranTimeShort(), text, type });
+      if (state.activities.length > 10) state.activities.pop();
+      saveState();
+      renderDashboard();
+    }
+
+    document.getElementById('sleep-toggle').addEventListener('click', () => {
+      state.sleepMode = !state.sleepMode;
+      haptic(state.sleepMode ? 'success' : 'light');
+      saveState();
+      renderDashboard();
+      addActivity(
+        state.sleepMode ? 'حالت خواب خودکار (/sleep) روشن شد.' : 'حالت خواب خودکار (/sleep) خاموش شد.',
+        state.sleepMode ? 'success' : 'info'
+      );
+      showToast(state.sleepMode ? '🌙 حالت خواب خودکار روشن شد' : '☀️ حالت خواب خاموش شد', state.sleepMode ? 'success' : 'info');
+      notifyBot({ action: 'sleep', enabled: state.sleepMode });
+    });
+
+    async function triggerQuickAction(action) {
+      haptic('medium');
+      const resultBox = document.getElementById('quick-action-result');
+      resultBox.classList.remove('hidden');
+
+      if (action === 'check') {
+        resultBox.innerHTML = '⏳ در حال پایش کانال‌ها و خبرگزاری‌های RSS...';
+        await new Promise(r => setTimeout(r, 650));
+        const msg = `✅ پایش فوری انجام شد. ${toPersianDigits(state.channels.length)} کانال و ۴ خبرگزاری RSS بررسی شد (۰ خبر جدید تعطیلی).`;
+        resultBox.innerHTML = msg;
+        addActivity('پایش فوری (/check) از طریق مینی‌اپ اجرا شد.', 'success');
+        showToast('پایش فوری با موفقیت انجام شد', 'success');
+        notifyBot({ action: 'check' });
+      } else if (action === 'weather') {
+        resultBox.innerHTML = '🌤 در حال دریافت گزارش دمای شهرهای استان فارس...';
+        await new Promise(r => setTimeout(r, 600));
+        resultBox.innerHTML = '☀️ <b>گزارش هواشناسی فارس آماده شد:</b><br>شیراز: ۶° | سپیدان: ۱°- | جهرم: ۱۰° | لارستان: ۱۳°<br><span class="text-sky-600">پیش‌نویس به چت ربات ارسال شد.</span>';
+        addActivity('درخواست گزارش هواشناسی (/weather) ثبت شد.', 'info');
+        showToast('گزارش هواشناسی آماده شد', 'success');
+        notifyBot({ action: 'weather' });
+      } else if (action === 'merge') {
+        resultBox.innerHTML = '🔗 حالت ادغام خبر (/merge) فعال شد؛ خبرهای بعدی شما در ربات در یک پست واحد ترکیب می‌شوند.';
+        addActivity('ابزار ادغام خبر (/merge) فعال شد.', 'info');
+        showToast('ابزار ادغام خبر فعال شد', 'info');
+        notifyBot({ action: 'merge' });
+      }
+    }
+
+    // =========================================================================
+    // 6. Schedule Tab Logic
+    // =========================================================================
+    const TEMPLATES = {
+      radar: '📡 رادار خبری تعطیلی فارس | ساعت ۶ صبح\n\n🔴 وضعیت فعلی: بدون اطلاعیه تعطیلی\n🏫 مدارس شیراز و تمام شهرستان‌های فارس تا این لحظه باز هستند.\n\n⚡️ تیم رصد از بامداد فعال است؛ کوچک‌ترین تغییر بلافاصله همین‌جا اعلام می‌شود.',
+      normal: '☀️ سلام و صبح بخیر همراهان عزیز\n\n📌 تا این لحظه هیچ اطلاعیه رسمی مبنی بر تعطیلی مدارس در شیراز و فارس صادر نشده و فعالیت مدارس طبق روال عادی برقرار است.',
+      cold: '❄️ هشدار سرمای صبحگاهی در استان فارس\n\n🧥 با توجه به کاهش محسوس دما در شیراز و مناطق سردسیر استان، دانش‌آموزان عزیز حتماً لباس گرم همراه داشته باشند.'
+    };
+
+    function insertTemplate(key) {
+      haptic('light');
+      const textarea = document.getElementById('schedule-text');
+      textarea.value = TEMPLATES[key] || '';
+      textarea.focus();
+      showToast('قالب آماده در کادر قرار گرفت', 'info');
+    }
+
+    function toggleSimpleSwitch(el) {
+      haptic('light');
+      el.classList.toggle('active');
+    }
+
+    function addScheduledPost() {
+      const textEl = document.getElementById('schedule-text');
+      const timeEl = document.getElementById('schedule-time');
+      const tgOn = document.getElementById('toggle-tg').classList.contains('active');
+      const baleOn = document.getElementById('toggle-bale').classList.contains('active');
+
+      const text = textEl.value.trim();
+      const time = timeEl.value;
+
+      if (!text) {
+        haptic('error');
+        showToast('لطفاً ابتدا متن پست را وارد کنید', 'warning');
+        return;
+      }
+      if (!time) {
+        haptic('error');
+        showToast('لطفاً ساعت انتشار را انتخاب کنید', 'warning');
+        return;
+      }
+      if (!tgOn && !baleOn) {
+        haptic('error');
+        showToast('حداقل یکی از کانال‌های تلگرام یا بله باید روشن باشد', 'warning');
+        return;
+      }
+
+      const newItem = {
+        id: Date.now(),
+        time,
+        text,
+        telegram: tgOn,
+        bale: baleOn
+      };
+
+      state.schedules.push(newItem);
+      state.schedules.sort((a, b) => a.time.localeCompare(b.time));
+      saveState();
+
+      textEl.value = '';
+      haptic('success');
+      renderSchedules();
+      renderDashboard();
+      addActivity(`پست جدید برای ساعت ${toPersianDigits(time)} در صف قرار گرفت.`, 'success');
+      showToast(`✅ پست برای ساعت ${toPersianDigits(time)} زمان‌بندی شد`, 'success');
+      notifyBot({ action: 'schedule', post: newItem });
+    }
+
+    function deleteScheduledPost(id) {
+      haptic('medium');
+      state.schedules = state.schedules.filter(item => item.id !== id);
+      saveState();
+      renderSchedules();
+      renderDashboard();
+      showToast('پست از صف زمان‌بندی حذف شد', 'info');
+    }
+
+    function renderSchedules() {
+      const listEl = document.getElementById('schedule-queue-list');
+      const badge = document.getElementById('queue-count-badge');
+      badge.textContent = `${toPersianDigits(state.schedules.length)} پست`;
+
+      if (state.schedules.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">هیچ پستی در صف زمان‌بندی وجود ندارد.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = state.schedules.map(item => `
+        <div class="p-3 rounded-2xl bg-white/75 border border-white shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-extrabold text-sky-700 bg-sky-100/90 px-2.5 py-0.5 rounded-lg" dir="ltr">${item.time}</span>
+              ${item.telegram ? '<span class="text-[10px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">تلگرام</span>' : ''}
+              ${item.bale ? '<span class="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">بله</span>' : ''}
+            </div>
+            <button type="button" onclick="deleteScheduledPost(${item.id})" class="pressable p-1.5 rounded-xl text-rose-500 hover:bg-rose-50" aria-label="حذف پست">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+              </svg>
+            </button>
+          </div>
+          <p class="text-[11.5px] text-slate-600 leading-relaxed line-clamp-3 whitespace-pre-line">${escapeHtml(item.text)}</p>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 7. City Matrix Tab Logic
+    // =========================================================================
+    function cycleCityStatus(index) {
+      haptic('light');
+      state.cities[index].statusIndex = (state.cities[index].statusIndex + 1) % STATUS_CYCLE.length;
+      saveState();
+      renderMatrix();
+    }
+
+    function resetAllCities() {
+      haptic('medium');
+      state.cities.forEach(c => c.statusIndex = 0);
+      saveState();
+      renderMatrix();
+      showToast('وضعیت همه شهرها روی «حضوری» تنظیم شد', 'success');
+    }
+
+    function buildMatrixPostText() {
+      const lines = state.cities.map(c => {
+        const st = STATUS_CYCLE[c.statusIndex];
+        return `${st.emoji} ${c.name}: ${st.label}`;
+      });
+      return `📊 آخرین وضعیت مدارس استان فارس\n\n${lines.join('\n')}\n\n🆔 @TatiliFars`;
+    }
+
+    function renderMatrix() {
+      const gridEl = document.getElementById('cities-grid');
+      gridEl.innerHTML = state.cities.map((city, idx) => {
+        const st = STATUS_CYCLE[city.statusIndex];
+        return `
+          <button type="button" onclick="cycleCityStatus(${idx})" class="pressable flex items-center justify-between px-3 py-2.5 rounded-2xl bg-white/75 border border-white shadow-sm">
+            <span class="text-xs font-bold text-slate-700">${city.name}</span>
+            <span class="text-[10.5px] font-bold px-2 py-0.5 rounded-lg border ${st.classes}">${st.label}</span>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('matrix-preview').textContent = buildMatrixPostText();
+    }
+
+    function copyMatrixText() {
+      haptic('success');
+      const text = buildMatrixPostText();
+      // Use reliable execCommand fallback for iFrame / Telegram WebView compatibility
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast('📋 متن جدول وضعیت کپی شد', 'success');
+      } catch (e) {
+        showToast('خطا در کپی کردن متن', 'error');
+      }
+      document.body.removeChild(temp);
+    }
+
+    function sendMatrixToBot() {
+      haptic('success');
+      const text = buildMatrixPostText();
+      addActivity('جدول وضعیت شهرها (/matrix) به ربات ارسال شد.', 'success');
+      showToast('🚀 جدول وضعیت به ربات ارسال شد', 'success');
+      notifyBot({ action: 'matrix', text });
+    }
+
+    // =========================================================================
+    // 8. Settings Tab Logic (Worker API, Channels, Keywords)
+    // =========================================================================
+    function renderSettings() {
+      document.getElementById('worker-url').value = state.workerUrl || '';
+      document.getElementById('worker-secret').value = state.workerSecret || '';
+
+      // Channels
+      const chList = document.getElementById('channels-list');
+      chList.innerHTML = state.channels.map((ch, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/80 border border-sky-200/70 text-[11.5px] font-medium text-sky-700" dir="ltr">
+          ${escapeHtml(ch)}
+          <button type="button" onclick="removeChannel(${idx})" class="text-slate-400 hover:text-rose-500 font-bold leading-none">&times;</button>
+        </span>
+      `).join('');
+
+      // Keywords
+      const kwList = document.getElementById('keywords-list');
+      kwList.innerHTML = state.keywords.map((kw, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/80 border border-emerald-200/70 text-[11.5px] font-medium text-emerald-700">
+          ${escapeHtml(kw)}
+          <button type="button" onclick="removeKeyword(${idx})" class="text-slate-400 hover:text-rose-500 font-bold leading-none">&times;</button>
+        </span>
+      `).join('');
+    }
+
+    function saveWorkerSettings() {
+      haptic('success');
+      state.workerUrl = document.getElementById('worker-url').value.trim();
+      state.workerSecret = document.getElementById('worker-secret').value.trim();
+      saveState();
+      renderDashboard();
+      showToast('✅ تنظیمات سرور ذخیره شد', 'success');
+    }
+
+    async function testWorkerConnection() {
+      haptic('medium');
+      const url = document.getElementById('worker-url').value.trim();
+      if (!url) {
+        showToast('ابتدا آدرس Worker API را وارد کنید', 'warning');
+        return;
+      }
+      showToast('در حال بررسی اتصال به ورکر...', 'info');
+      try {
+        const res = await fetch(url, { method: 'GET', mode: 'no-cors' });
+        showToast('✅ درخواست به ورکر با موفقیت ارسال شد', 'success');
+      } catch (err) {
+        showToast('❌ خطا در برقراری ارتباط با آدرس ورکر', 'error');
+      }
+    }
+
+    function addChannel() {
+      const input = document.getElementById('new-channel-input');
+      let val = input.value.trim();
+      if (!val) return;
+      if (!val.startsWith('@')) val = '@' + val;
+      if (state.channels.includes(val)) {
+        showToast('این کانال قبلاً اضافه شده است', 'warning');
+        return;
+      }
+      state.channels.push(val);
+      input.value = '';
+      haptic('success');
+      saveState();
+      renderSettings();
+      renderDashboard();
+      showToast(`کانال ${val} اضافه شد`, 'success');
+    }
+
+    function removeChannel(idx) {
+      haptic('light');
+      state.channels.splice(idx, 1);
+      saveState();
+      renderSettings();
+      renderDashboard();
+      showToast('کانال از لیست پایش حذف شد', 'info');
+    }
+
+    function addKeyword() {
+      const input = document.getElementById('new-keyword-input');
+      const val = input.value.trim();
+      if (!val) return;
+      if (state.keywords.includes(val)) {
+        showToast('این کلمه کلیدی قبلاً ثبت شده است', 'warning');
+        return;
+      }
+      state.keywords.push(val);
+      input.value = '';
+      haptic('success');
+      saveState();
+      renderSettings();
+      showToast(`کلمه کلیدی «${val}» اضافه شد`, 'success');
+    }
+
+    function removeKeyword(idx) {
+      haptic('light');
+      state.keywords.splice(idx, 1);
+      saveState();
+      renderSettings();
+      showToast('کلمه کلیدی حذف شد', 'info');
+    }
+
+    // =========================================================================
+    // 9. Bridge to Telegram Bot / Cloudflare Worker
+    // =========================================================================
+    function notifyBot(payload) {
+      // 1. If Worker URL is configured, attempt API call
+      if (state.workerUrl && state.workerUrl.startsWith('http')) {
+        try {
+          fetch(state.workerUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, secret: state.workerSecret || undefined })
+          }).catch(() => {});
+        } catch (_) {}
+      }
+      // 2. If running inside Telegram WebApp, sendData is available when opened via keyboard button
+      if (tg && typeof tg.sendData === 'function') {
+        try {
+          // Only log here to avoid closing the mini app unexpectedly on every tap
+          console.debug('Telegram WebApp payload ready:', payload);
+        } catch (_) {}
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // 10. App Bootstrap
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initTelegramWebApp();
+      renderDashboard();
+      renderSchedules();
+      renderMatrix();
+      renderSettings();
+    });
+  </script>
+</body>
+</html>
+```

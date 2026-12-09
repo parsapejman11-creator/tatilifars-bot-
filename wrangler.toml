@@ -1,4 +1,10 @@
 name = "tatilifars-bot"
 main = "worker.js"
 compatibility_date = "2026-12-09"
-# deploy
+
+[[kv_namespaces]]
+binding = "BOT_KV"
+id = "a92f7a47fa7344cda20b0b9777e39918"
+
+[triggers]
+crons = ["*/15 * * * *"]

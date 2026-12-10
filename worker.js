@@ -74,7 +74,6 @@ async function handleUnauthorizedAccess(env, cfg, fromUser, actionDesc = "") {
   const uid = String(fromUser.id);
   if (uid === cfg.ADMIN_ID) return;
 
-  // بررسی لیست سیاه و محدودیت نرخ (حداکثر ۲ تلاش در دقیقه)
   if (env.BOT_KV) {
     try {
       const blocked = await env.BOT_KV.get(`ban:${uid}`);
@@ -105,7 +104,6 @@ async function handleUnauthorizedAccess(env, cfg, fromUser, actionDesc = "") {
     if (rec.count > 2) return;
   }
 
-  // گزارش مخفی تلاش برای دسترسی به ادمین (بدون پاسخ به فرد غریبه)
   const fullName = [fromUser.first_name, fromUser.last_name].filter(Boolean).join(" ") || "نامشخص";
   const username = fromUser.username ? `@${fromUser.username}` : "ندارد";
   await tg(cfg, "sendMessage", {
@@ -370,22 +368,70 @@ function decodeHtmlEntities(str) {
 }
 
 function normalizeForDuplicate(text) {
-  return (text || "").replace(SIGNATURE, "").replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, "").slice(0, 120);
+  return (text || "")
+    .replace(SIGNATURE, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, "")
+    .slice(0, 140);
 }
 
-function isDuplicateNews(text) {
-  const norm = normalizeForDuplicate(text);
-  if (norm.length < 25) return false;
-  return recentNewsHashes.some(
-    (h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45))
-  );
+// ذخیره دائمی پست‌های منتشرشده و دیده‌شده در BOT_KV (به مدت ۲۴ ساعت)
+async function isPostAlreadyHandled(env, postId, rawText = "") {
+  if (postId && seenMonitorPosts.has(postId)) return true;
+
+  const norm = normalizeForDuplicate(rawText);
+  if (
+    norm.length >= 20 &&
+    recentNewsHashes.some((h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45)))
+  ) {
+    return true;
+  }
+
+  if (env.BOT_KV) {
+    try {
+      if (postId) {
+        const seenId = await env.BOT_KV.get(`seen_id:${postId}`);
+        if (seenId === "1") return true;
+      }
+      const rawHashes = await env.BOT_KV.get("recent_news_hashes");
+      if (rawHashes && norm.length >= 20) {
+        const list = JSON.parse(rawHashes);
+        if (
+          Array.isArray(list) &&
+          list.some((h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45)))
+        ) {
+          return true;
+        }
+      }
+    } catch {}
+  }
+  return false;
 }
 
-function rememberNews(text) {
-  const norm = normalizeForDuplicate(text);
-  if (norm.length < 25) return;
-  recentNewsHashes.push(norm);
-  if (recentNewsHashes.length > 35) recentNewsHashes.shift();
+async function markPostAsHandled(env, postId, rawText = "") {
+  if (postId) seenMonitorPosts.add(postId);
+
+  const norm = normalizeForDuplicate(rawText);
+  if (norm.length >= 20) {
+    recentNewsHashes.push(norm);
+    if (recentNewsHashes.length > 40) recentNewsHashes.shift();
+  }
+
+  if (env.BOT_KV) {
+    try {
+      if (postId) {
+        await env.BOT_KV.put(`seen_id:${postId}`, "1", { expirationTtl: 86400 });
+      }
+      if (norm.length >= 20) {
+        const rawHashes = await env.BOT_KV.get("recent_news_hashes");
+        const list = rawHashes ? JSON.parse(rawHashes) : [];
+        if (!list.includes(norm)) {
+          list.unshift(norm);
+          await env.BOT_KV.put("recent_news_hashes", JSON.stringify(list.slice(0, 35)), { expirationTtl: 86400 });
+        }
+      }
+    } catch {}
+  }
 }
 
 // --- فیلتر هوشمند پاک‌سازی ---
@@ -684,7 +730,7 @@ async function verifyAndRewriteAutoNews(env, rawText, existingChannelPosts = [])
 
   const prompt = `تو سردبیر هوشمند کانال «تعطیلی مدارس شیراز و فارس» هستی. متن زیر از یک منبع خبری دریافت شده است. آن را با دقت بررسی کن:
 1. آیا این متن درباره تعطیلی، غیرحضوری شدن، احتمال تعطیلی یا وضعیت مدارس و دانشگاه‌های «استان فارس / شیراز» یا «سراسر کشور» است؟
-2. لیست آخرین پست‌های منتشرشده در کانال خودمان را هم ببین. آیا همین خبر (حتی با ادبیات متفاوت) قبلاً منتشر شده؟ اگر دقیقاً تکراری است فقط NO برگردان. اما اگر **اصلاحیه یا خبر تکمیلی** نسبت به پست قبلی است، آن را رد نکن و با عبارت «🔄 تکمیلی:» توضیح بده.
+2. لیست آخرین پست‌های منتشرشده در کانال خودمان را به دقت ببین. اگر موضوع اصلی این خبر (مثلاً تعطیلی شنبه یا مجازی شدن مدارس در همان تاریخ) قبلاً در کانال ما منتشر شده است، حتی اگر از منبع دیگری باشد یا جزئیات اداری بیشتری داشته باشد، فقط و فقط NO برگردان. تنها زمانی «🔄 تکمیلی:» بزن که تصمیم قبلی نقض شده باشد یا شهر/مقطع جدیدی که قبلاً حضوری بوده الان تعطیل شده باشد.
 3. اگر مربوط به استان دیگر یا بی‌ربط است فقط NO برگردان.
 4. خط اول را دقیقاً با یکی از این دو برچسب شروع کن:
    - اگر از استانداری، آموزش و پرورش یا مراجع رسمی قطعی شده: ${isEmergency ? "🚨 فوری | رسمی و قطعی" : "✅ رسمی و قطعی"}
@@ -711,6 +757,12 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   let foundCount = 0;
   const shouldAutoPublish = forceAutoPublish || (await getSleepMode(env));
   const ownRecentPosts = await fetchOwnChannelRecentTexts(cfg, 20);
+  const history = await getClosureHistory(env);
+  for (const h of history) {
+    if (h?.text && !ownRecentPosts.includes(h.text)) {
+      ownRecentPosts.unshift(h.text);
+    }
+  }
   const watchKeywords = await getWatchKeywords(env);
 
   const allPosts = [];
@@ -731,14 +783,14 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
 
   for (const post of allPosts) {
     checkedCount += 1;
-    if (seenMonitorPosts.has(post.postId)) continue;
+    if (await isPostAlreadyHandled(env, post.postId, post.text)) continue;
 
     const matchedWatch = watchKeywords.find((kw) => post.text.includes(kw));
     const isClosure = matchesClosureKeywords(post.text);
 
     if (!isClosure && !matchedWatch) continue;
 
-    seenMonitorPosts.add(post.postId);
+    await markPostAsHandled(env, post.postId, post.text);
 
     if (matchedWatch && !isClosure) {
       foundCount += 1;
@@ -751,8 +803,6 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
       continue;
     }
 
-    if (isDuplicateNews(post.text)) continue;
-
     let result = null;
     try {
       result = await verifyAndRewriteAutoNews(env, post.text, ownRecentPosts);
@@ -763,7 +813,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
 
     foundCount += 1;
     stats.autoFound += 1;
-    rememberNews(result.text);
+    await markPostAsHandled(env, post.postId, result.text);
     ownRecentPosts.push(result.text.slice(0, 350));
 
     const finalPost = formatWithSignature(result.text, 4090);
@@ -835,6 +885,8 @@ async function processScheduledPosts(env) {
       }
       if (res?.ok) {
         stats.published += 1;
+        await addClosureHistory(env, item.text);
+        await markPostAsHandled(env, null, item.text);
         await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
@@ -1217,6 +1269,7 @@ async function handleUpdate(env, update, baseUrl) {
         const postText = cb.message.text || cb.message.caption || "";
         const photoFileId = cb.message.photo?.length ? cb.message.photo[cb.message.photo.length - 1].file_id : null;
         await addClosureHistory(env, postText);
+        await markPostAsHandled(env, null, postText);
         const baleRes = await publishToBale(cfg, { text: postText, photoFileId });
         const statusLabel = baleRes.ok
           ? "✅ منتشر شد در تلگرام + بله (ریپلای = ویرایش)"
@@ -1673,7 +1726,7 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
         `🛡 سپر امنیتی: فعال (قفل وبهوک + سکوت مطلق + ضداسپم) ✅`,
         `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
         `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
-        `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل ✅" : "تنظیم نشده"}`,
+        `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل (قفل ضدتکرار ۲۴ساعته) ✅" : "تنظیم نشده"}`,
         `🔄 انتشار هم‌زمان بله: ${baleReady ? `متصل (${cfg.BALE_CHANNEL_ID}) ✅` : "تنظیم نشده"}`,
         `📡 کانال‌های پایش: ${sourceChannels.length} کانال | 🌐 RSS: ${RSS_FEEDS.length} خبرگزاری`,
         `🔔 کلمات کلیدی (/watch): ${watchList.length ? watchList.join(" ، ") : "ندارد"}`,
@@ -1790,7 +1843,6 @@ export default {
 
     if (request.method === "GET") {
       if (url.searchParams.get("cron") === "1") {
-        // محافظت از اجرای دستی کرون روی اینترنت با رمز مخفی
         if (cfg.WEBHOOK_SECRET) {
           const reqSecret = url.searchParams.get("secret") || "";
           if (!timingSafeEqual(reqSecret, cfg.WEBHOOK_SECRET)) {
@@ -1838,7 +1890,6 @@ export default {
     }
 
     if (request.method === "POST") {
-      // --- لایه امنیتی ۱: اعتبارسنجی رمز مخفی تلگرام (WEBHOOK_SECRET) ---
       if (cfg.WEBHOOK_SECRET) {
         const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
         if (!timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {

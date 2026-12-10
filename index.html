@@ -8,8 +8,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;900&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg-1: #070d19;
-      --bg-2: #0f2342;
+      --bg-1: #060b16;
+      --bg-2: #0d1f3c;
       --glass: rgba(255, 255, 255, 0.08);
       --glass-strong: rgba(255, 255, 255, 0.14);
       --border: rgba(255, 255, 255, 0.18);
@@ -21,288 +21,125 @@
       --warn: #f59e0b;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
     body {
       font-family: 'Vazirmatn', sans-serif;
-      background: radial-gradient(circle at 15% 15%, #1d4ed8 0%, transparent 40%),
-                  radial-gradient(circle at 85% 80%, #0284c7 0%, transparent 45%),
+      background: radial-gradient(circle at 15% 10%, #1d4ed8 0%, transparent 42%),
+                  radial-gradient(circle at 85% 85%, #0284c7 0%, transparent 45%),
                   linear-gradient(160deg, var(--bg-1), var(--bg-2));
       color: var(--text);
       min-height: 100vh;
-      padding: 16px 14px 36px;
-      overflow-x: hidden;
+      padding: 14px 12px 34px;
     }
 
-    .container {
-      max-width: 480px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
+    .container { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 
     .glass-card {
       background: var(--glass);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 16px;
+      padding: 15px;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
     }
 
-    /* هدر */
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 46px; height: 46px; border-radius: 14px; object-fit: cover; border: 1.5px solid rgba(255,255,255,0.3); }
+    .brand h1 { font-size: 16px; font-weight: 900; }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .badge {
+      font-size: 11px; font-weight: 700; padding: 5px 11px; border-radius: 999px;
+      background: rgba(244, 63, 94, 0.2); border: 1px solid rgba(244, 63, 94, 0.45); color: #fda4af;
+    }
+    .badge.ok {
+      background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7;
     }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand img {
-      width: 48px;
-      height: 48px;
-      border-radius: 14px;
-      object-fit: cover;
-      border: 1.5px solid rgba(255, 255, 255, 0.3);
-    }
-
-    .brand h1 {
-      font-size: 17px;
-      font-weight: 900;
-    }
-
-    .brand p {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-
-    .status-pill {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: rgba(16, 185, 129, 0.18);
-      border: 1px solid rgba(16, 185, 129, 0.4);
-      color: #6ee7b7;
-      white-space: nowrap;
-    }
-
-    /* تب‌ها */
     .tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      background: rgba(0, 0, 0, 0.25);
-      padding: 5px;
-      border-radius: 18px;
-      border: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+      background: rgba(0, 0, 0, 0.28); padding: 5px; border-radius: 18px; border: 1px solid var(--border);
     }
 
     .tab-btn {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 10px 6px;
-      border-radius: 14px;
-      cursor: pointer;
-      transition: 0.2s;
+      background: transparent; border: none; color: var(--muted); font-family: inherit;
+      font-size: 12px; font-weight: 700; padding: 9px 4px; border-radius: 13px; cursor: pointer;
     }
+    .tab-btn.active { background: var(--glass-strong); color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
 
-    .tab-btn.active {
-      background: var(--glass-strong);
-      color: #fff;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-    }
+    .section { display: none; flex-direction: column; gap: 12px; }
+    .section.active { display: flex; }
 
-    .section {
-      display: none;
-      flex-direction: column;
-      gap: 12px;
-    }
+    .sec-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 10px; }
 
-    .section.active {
-      display: flex;
-    }
-
-    .section-title {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    /* گرید دکمه‌ها */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
 
     .btn {
-      background: var(--glass-strong);
-      border: 1px solid var(--border);
-      color: #fff;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 13px 10px;
-      border-radius: 16px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: transform 0.12s, background 0.2s;
+      background: var(--glass-strong); border: 1px solid var(--border); color: #fff;
+      font-family: inherit; font-size: 12.5px; font-weight: 700; padding: 13px 8px;
+      border-radius: 16px; cursor: pointer; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 5px; transition: 0.15s;
     }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: rgba(56, 189, 248, 0.5); }
+    .btn-success { background: linear-gradient(135deg, #059669, #10b981); border-color: rgba(110, 231, 183, 0.5); }
+    .btn-danger { background: rgba(244, 63, 94, 0.22); border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+    .btn-full { width: 100%; flex-direction: row; padding: 13px; }
+    .icon { font-size: 19px; }
 
-    .btn:active {
-      transform: scale(0.96);
-    }
-
-    .btn-primary {
-      background: linear-gradient(135deg, #0284c7, #2563eb);
-      border-color: rgba(56, 189, 248, 0.5);
-    }
-
-    .btn-danger {
-      background: rgba(244, 63, 94, 0.2);
-      border-color: rgba(244, 63, 94, 0.45);
-      color: #fda4af;
-    }
-
-    .btn-full {
-      width: 100%;
-      flex-direction: row;
-      padding: 13px;
-    }
-
-    .icon {
-      font-size: 20px;
-    }
-
-    /* فرم‌ها */
     .input, .textarea {
-      width: 100%;
-      background: rgba(0, 0, 0, 0.28);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px;
-      color: #fff;
-      font-family: inherit;
-      font-size: 13px;
-      outline: none;
-      margin-bottom: 10px;
+      width: 100%; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border);
+      border-radius: 14px; padding: 11px 12px; color: #fff; font-family: inherit;
+      font-size: 13px; outline: none; margin-bottom: 9px;
     }
+    .input:focus, .textarea:focus { border-color: var(--accent); }
+    .textarea { min-height: 105px; resize: vertical; line-height: 1.7; }
 
-    .input:focus, .textarea:focus {
-      border-color: var(--accent);
+    .status-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px;
     }
-
-    .textarea {
-      min-height: 110px;
-      resize: vertical;
-      line-height: 1.7;
+    .stat-item {
+      background: rgba(0,0,0,0.24); border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px; font-size: 12px;
     }
+    .stat-item span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+    .stat-item b { font-size: 13px; color: #fff; }
 
     .log-box {
-      font-size: 12px;
-      color: #cbd5e1;
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 12px;
-      line-height: 1.7;
-      white-space: pre-wrap;
-      display: none;
+      font-size: 12px; color: #e2e8f0; background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+      line-height: 1.7; white-space: pre-wrap; display: none; margin-top: 9px;
     }
 
-    /* صفحه قفل امنیتی */
     #lock-screen {
-      display: none;
-      position: fixed;
-      inset: 0;
-      z-index: 999;
-      background: rgba(7, 13, 25, 0.94);
-      backdrop-filter: blur(24px);
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      text-align: center;
+      display: none; position: fixed; inset: 0; z-index: 999;
+      background: rgba(6, 11, 22, 0.96); backdrop-filter: blur(24px);
+      align-items: center; justify-content: center; padding: 24px; text-align: center;
     }
-
     .lock-card {
-      max-width: 340px;
-      background: var(--glass);
-      border: 1px solid rgba(244, 63, 94, 0.45);
-      border-radius: 26px;
-      padding: 28px 22px;
-    }
-
-    .lock-card h2 {
-      color: #fda4af;
-      font-size: 18px;
-      margin: 12px 0 8px;
-    }
-
-    .lock-card p {
-      font-size: 13px;
-      color: var(--muted);
-      line-height: 1.7;
+      max-width: 340px; background: var(--glass); border: 1px solid rgba(244, 63, 94, 0.45);
+      border-radius: 26px; padding: 28px 22px;
     }
 
     .toast {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%) translateY(80px);
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid var(--accent);
-      color: #fff;
-      padding: 10px 18px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 700;
-      z-index: 1000;
-      transition: transform 0.25s ease;
-      white-space: nowrap;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(80px);
+      background: rgba(15, 23, 42, 0.96); border: 1px solid var(--accent); color: #fff;
+      padding: 10px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+      z-index: 1000; transition: 0.25s ease; white-space: nowrap;
     }
-
-    .toast.show {
-      transform: translateX(-50%) translateY(0);
-    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
   </style>
 </head>
 <body>
 
-  <!-- صفحه قفل امنیتی برای افراد غیرمجاز -->
   <div id="lock-screen">
     <div class="lock-card">
       <div style="font-size: 46px;">🛡</div>
-      <h2>دسترسی غیرمجاز</h2>
-      <p>این پنل فقط برای ادمین اصلی کانال <b>@TatiliFars</b> فعال است.</p>
-      <p id="detected-id" style="margin-top: 10px; font-size: 11px; color: #64748b;"></p>
+      <h2 style="color:#fda4af; font-size:18px; margin:10px 0 6px;">دسترسی غیرمجاز</h2>
+      <p style="font-size:13px; color:var(--muted); line-height:1.7;">این پنل فقط برای ادمین کانال <b>@TatiliFars</b> باز می‌شود.</p>
     </div>
   </div>
 
@@ -312,93 +149,80 @@
       <div class="brand">
         <img src="https://raw.githubusercontent.com/parsapejman11-creator/tatilifars-bot-/main/1796460018947.png" alt="Logo" onerror="this.style.display='none'" />
         <div>
-          <h1>دستیار تعطیلی فارس</h1>
-          <p id="fa-date">در حال دریافت تاریخ...</p>
+          <h1>پنل مدیریت @TatiliFars</h1>
+          <p id="fa-date">در حال بارگذاری...</p>
         </div>
       </div>
-      <div class="status-pill">● متصل</div>
+      <div id="conn-badge" class="badge">● تنظیم نشده</div>
     </div>
 
-    <!-- تب‌های ناوبری -->
+    <!-- تب‌ها -->
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('dash', this)">🎛 داشبورد</button>
-      <button class="tab-btn" onclick="switchTab('news', this)">✍️ خبرسازی</button>
+      <button class="tab-btn active" onclick="switchTab('dash', this)">🎛 کنترل</button>
+      <button class="tab-btn" onclick="switchTab('news', this)">✍️ ارسال</button>
       <button class="tab-btn" onclick="switchTab('sources', this)">📡 منابع</button>
+      <button class="tab-btn" onclick="switchTab('setup', this)">⚙️ اتصال</button>
     </div>
 
-    <!-- تب ۱: داشبورد -->
+    <!-- تب ۱: کنترل زنده -->
     <div id="tab-dash" class="section active">
       <div class="glass-card">
-        <div class="section-title">
-          <span>⚡ پایش زنده سرور (Cloudflare)</span>
+        <div class="sec-title">📊 وضعیت زنده ربات (بدون نیاز به دستور)</div>
+        <div class="status-grid">
+          <div class="stat-item"><span>🌙 حالت خواب</span><b id="st-sleep">نامشخص</b></div>
+          <div class="stat-item"><span>🚨 حالت اضطراری</span><b id="st-emg">نامشخص</b></div>
+          <div class="stat-item"><span>🤖 مدل AI فعال</span><b id="st-model">نامشخص</b></div>
+          <div class="stat-item"><span>📡 کانال‌های پایش</span><b id="st-ch">نامشخص</b></div>
         </div>
-        <button class="btn btn-primary btn-full" onclick="runLiveMonitor()">
-          <span>🔎 اجرای پایش فوری (متن + عکس + RSS)</span>
+        <button class="btn btn-primary btn-full" onclick="syncState()">
+          <span>🔄 بروزرسانی زنده وضعیت از سرور</span>
         </button>
-        <div id="monitor-log" class="log-box" style="margin-top: 10px;"></div>
       </div>
 
       <div class="glass-card">
-        <div class="section-title"><span>🎛 دستورات سریع ربات (کپی با یک لمس)</span></div>
+        <div class="sec-title">⚡ اجرای مستقیم روی ربات</div>
         <div class="grid-2">
-          <button class="btn" onclick="copyCmd('/sleep', '🌙 دستور حالت خواب کپی شد')">
-            <span class="icon">🌙</span><span>حالت خواب</span>
+          <button class="btn" onclick="execBotCmd('/sleep')">
+            <span class="icon">🌙</span><span>تغییر حالت خواب</span>
           </button>
-          <button class="btn btn-danger" onclick="copyCmd('/emergency', '🚨 دستور اضطراری کپی شد')">
-            <span class="icon">🚨</span><span>حالت اضطراری</span>
+          <button class="btn btn-danger" onclick="execBotCmd('/emergency')">
+            <span class="icon">🚨</span><span>تغییر اضطراری</span>
           </button>
-          <button class="btn" onclick="copyCmd('/status', '🛠 دستور وضعیت کپی شد')">
-            <span class="icon">🛠</span><span>وضعیت کامل</span>
+          <button class="btn btn-primary" onclick="execBotCmd('/check')">
+            <span class="icon">🔎</span><span>پایش فوری الان</span>
           </button>
-          <button class="btn" onclick="copyCmd('/panel', '🎛 دستور پنل کپی شد')">
-            <span class="icon">🎛</span><span>پنل شیشه‌ای</span>
+          <button class="btn" onclick="execBotCmd('/model')">
+            <span class="icon">🤖</span><span>تغییر مدل AI</span>
           </button>
-          <button class="btn" onclick="copyCmd('/hava', '🌤 دستور هواشناسی کپی شد')">
-            <span class="icon">🌤</span><span>هواشناسی فارس</span>
+          <button class="btn" onclick="execBotCmd('/hava')">
+            <span class="icon">🌤</span><span>ارسال هواشناسی</span>
           </button>
-          <button class="btn" onclick="copyCmd('/aqi', '🌫 دستور آلودگی هوا کپی شد')">
-            <span class="icon">🌫</span><span>آلودگی هوا</span>
+          <button class="btn" onclick="execBotCmd('/aqi')">
+            <span class="icon">🌫</span><span>ارسال آلودگی هوا</span>
           </button>
-          <button class="btn" onclick="copyCmd('/matrix', '📅 دستور جدول شهرها کپی شد')">
+          <button class="btn" onclick="execBotCmd('/matrix')">
             <span class="icon">📅</span><span>جدول شهرها</span>
           </button>
-          <button class="btn" onclick="copyCmd('/night', '🌙 دستور جمع‌بندی شبانه کپی شد')">
+          <button class="btn" onclick="execBotCmd('/night')">
             <span class="icon">🌃</span><span>جمع‌بندی شبانه</span>
           </button>
         </div>
+        <div id="dash-log" class="log-box"></div>
       </div>
     </div>
 
-    <!-- تب ۲: خبرسازی سریع -->
+    <!-- تب ۲: ارسال خبر مستقیم -->
     <div id="tab-news" class="section">
       <div class="glass-card">
-        <div class="section-title"><span>✍️ ساخت سریع پست با امضای کانال</span></div>
-        <input id="post-title" class="input" type="text" placeholder="تیتر خبر (مثلاً: 🚨 فوری | فردا مدارس شیراز غیرحضوری شد)" />
-        <textarea id="post-body" class="textarea" placeholder="متن خبر را اینجا بنویس..."></textarea>
+        <div class="sec-title">✍️ فرستادن خبر مستقیم به ربات برای پردازش و انتشار</div>
+        <input id="post-title" class="input" type="text" placeholder="تیتر خبر (اختیاری)" />
+        <textarea id="post-body" class="textarea" placeholder="متن خبر را اینجا بنویس تا مستقیم برود توی پی‌وی ربات با دکمه‌های انتشار و AI..."></textarea>
         <div class="grid-2">
-          <button class="btn btn-primary" onclick="copyFormattedPost()">
-            <span class="icon">📋</span><span>کپی با امضای کانال</span>
+          <button class="btn btn-success" onclick="sendDraftToBot()">
+            <span class="icon">🚀</span><span>بفرست به ربات</span>
           </button>
-          <button class="btn" onclick="clearPost()">
-            <span class="icon">🧹</span><span>پاک کردن متن</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="glass-card">
-        <div class="section-title"><span>⏰ ابزارهای تکمیلی</span></div>
-        <div class="grid-2">
-          <button class="btn" onclick="copyCmd('/merge', '🧩 دستور ادغام خبرها کپی شد')">
-            <span class="icon">🧩</span><span>ادغام خبرها</span>
-          </button>
-          <button class="btn" onclick="copyCmd('/template', '📝 دستور قالب‌ها کپی شد')">
-            <span class="icon">📝</span><span>قالب‌های آماده</span>
-          </button>
-          <button class="btn" onclick="copyCmd('/schedules', '⏰ دستور صف زمان‌بندی کپی شد')">
-            <span class="icon">⏰</span><span>صف زمان‌بندی</span>
-          </button>
-          <button class="btn" onclick="copyCmd('/model', '🤖 دستور تغییر مدل کپی شد')">
-            <span class="icon">🤖</span><span>تغییر مدل AI</span>
+          <button class="btn" onclick="execBotCmd('/merge')">
+            <span class="icon">🧩</span><span>ادغام خبرهای اخیر</span>
           </button>
         </div>
       </div>
@@ -407,170 +231,235 @@
     <!-- تب ۳: مدیریت منابع -->
     <div id="tab-sources" class="section">
       <div class="glass-card">
-        <div class="section-title"><span>📡 مدیریت کانال‌های پایش و معتبر</span></div>
+        <div class="sec-title">📡 افزودن و حذف مستقیم کانال‌ها</div>
         <input id="channel-input" class="input" dir="ltr" type="text" placeholder="@channel_username" />
         <div class="grid-2">
-          <button class="btn btn-primary" onclick="buildChannelCmd('/addch')">
+          <button class="btn btn-primary" onclick="runChannelAction('/addch')">
             <span class="icon">➕</span><span>افزودن به پایش</span>
           </button>
-          <button class="btn btn-danger" onclick="buildChannelCmd('/delch')">
+          <button class="btn btn-danger" onclick="runChannelAction('/delch')">
             <span class="icon">🗑</span><span>حذف از پایش</span>
           </button>
-          <button class="btn" onclick="buildChannelCmd('/trust')">
+          <button class="btn btn-success" onclick="runChannelAction('/trust')">
             <span class="icon">🛡</span><span>افزودن به معتبر</span>
           </button>
-          <button class="btn" onclick="buildChannelCmd('/untrust')">
+          <button class="btn" onclick="runChannelAction('/untrust')">
             <span class="icon">🔓</span><span>حذف از معتبر</span>
           </button>
         </div>
       </div>
 
       <div class="glass-card">
-        <div class="section-title"><span>🔔 مدیریت کلمات کلیدی</span></div>
-        <input id="watch-input" class="input" type="text" placeholder="کلمه کلیدی (مثلاً: کنکور یا آنفولانزا)" />
+        <div class="sec-title">🔔 کلمات کلیدی حساس</div>
+        <input id="watch-input" class="input" type="text" placeholder="مثلاً: کنکور یا آنفولانزا" />
         <div class="grid-2">
-          <button class="btn btn-primary" onclick="buildWatchCmd('/watch')">
+          <button class="btn btn-primary" onclick="runWatchAction('/watch')">
             <span class="icon">🔔</span><span>افزودن کلمه</span>
           </button>
-          <button class="btn btn-danger" onclick="buildWatchCmd('/unwatch')">
+          <button class="btn btn-danger" onclick="runWatchAction('/unwatch')">
             <span class="icon">🔕</span><span>حذف کلمه</span>
           </button>
         </div>
       </div>
     </div>
+
+    <!-- تب ۴: تنظیمات اتصال مستقیم -->
+    <div id="tab-setup" class="section">
+      <div class="glass-card">
+        <div class="sec-title">🔗 اتصال مینی‌اپ به ربات و سرور کلادفلر</div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:10px; line-height:1.7;">
+          این ۳ مورد را فقط یک بار همینجا وارد کن و دکمه ذخیره را بزن (توی حافظه گوشی ذخیره می‌شود و دیگر نیازی به دستکاری کد نداری):
+        </p>
+        <input id="cfg-worker" class="input" dir="ltr" type="url" placeholder="لینک ورکر کلادفلر (https://....workers.dev)" />
+        <input id="cfg-secret" class="input" dir="ltr" type="password" placeholder="مقدار WEBHOOK_SECRET کلادفلر" />
+        <input id="cfg-admin" class="input" dir="ltr" type="number" placeholder="آیدی عددی تلگرام خودت (ADMIN_ID)" />
+        <button class="btn btn-success btn-full" onclick="saveSettings()">
+          <span>💾 ذخیره و اتصال به ربات</span>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <div id="toast" class="toast">کپی شد!</div>
+  <div id="toast" class="toast">انجام شد!</div>
 
   <script>
-    // ==========================================
-    // ⚙️ تنظیمات اختصاصی خودت را اینجا وارد کن:
-    // ==========================================
-    const CONFIG = {
-      ADMIN_ID: "YOUR_ADMIN_ID",          // آیدی عددی تلگرام خودت (مثلاً "123456789")
-      WORKER_URL: "https://YOUR-WORKER.workers.dev", // آدرس ورکر کلادفلر خودت
-      WEBHOOK_SECRET: "YOUR_SECRET",      // مقدار WEBHOOK_SECRET که در کلادفلر گذاشتی
-      SIGNATURE: "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars",
-    };
-
     const tg = window.Telegram?.WebApp;
     if (tg) {
       tg.ready();
       tg.expand();
-      tg.setHeaderColor("#070d19");
-      tg.setBackgroundColor("#070d19");
+      tg.setHeaderColor("#060b16");
+      tg.setBackgroundColor("#060b16");
     }
 
-    // قفل امنیتی با ADMIN_ID
-    (function checkAuth() {
+    function getCfg() {
+      return {
+        workerUrl: (localStorage.getItem("tf_worker") || "").trim().replace(/\/$/, ""),
+        secret: (localStorage.getItem("tf_secret") || "").trim(),
+        adminId: (localStorage.getItem("tf_admin") || "").trim(),
+      };
+    }
+
+    // بررسی قفل امنیتی
+    (function initApp() {
+      const cfg = getCfg();
       const userId = tg?.initDataUnsafe?.user?.id ? String(tg.initDataUnsafe.user.id) : null;
-      if (CONFIG.ADMIN_ID !== "YOUR_ADMIN_ID" && userId && userId !== String(CONFIG.ADMIN_ID)) {
+      if (cfg.adminId && userId && userId !== cfg.adminId) {
         document.getElementById("app").style.display = "none";
         document.getElementById("lock-screen").style.display = "flex";
-        document.getElementById("detected-id").textContent = `شناسه شما: ${userId}`;
+        return;
+      }
+
+      document.getElementById("cfg-worker").value = cfg.workerUrl;
+      document.getElementById("cfg-secret").value = cfg.secret;
+      document.getElementById("cfg-admin").value = cfg.adminId;
+
+      try {
+        document.getElementById("fa-date").textContent = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+          weekday: "long", day: "numeric", month: "long", year: "numeric"
+        }).format(new Date());
+      } catch {
+        document.getElementById("fa-date").textContent = "مدیریت هوشمند کانال";
+      }
+
+      if (cfg.workerUrl && cfg.secret) {
+        updateConnBadge(true);
+        syncState();
+      } else {
+        updateConnBadge(false);
+        // اگر اولین بار است، مستقیم تب اتصال را نشان بده
+        document.querySelectorAll(".tab-btn")[3].click();
       }
     })();
 
-    // نمایش تاریخ شمسی
-    try {
-      const faDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(new Date());
-      document.getElementById("fa-date").textContent = faDate;
-    } catch {
-      document.getElementById("fa-date").textContent = "@TatiliFars";
-    }
-
-    function haptic() {
-      try { tg?.HapticFeedback?.impactOccurred("light"); } catch {}
+    function updateConnBadge(connected) {
+      const b = document.getElementById("conn-badge");
+      if (connected) {
+        b.textContent = "● متصل به ربات";
+        b.classList.add("ok");
+      } else {
+        b.textContent = "● نیاز به اتصال";
+        b.classList.remove("ok");
+      }
     }
 
     function showToast(msg) {
-      haptic();
+      try { tg?.HapticFeedback?.impactOccurred("light"); } catch {}
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.classList.add("show");
-      setTimeout(() => t.classList.remove("show"), 2200);
+      setTimeout(() => t.classList.remove("show"), 2400);
     }
 
     function switchTab(id, btn) {
-      haptic();
-      document.querySelectorAll(".section").forEach((s) => s.classList.remove("active"));
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      try { tg?.HapticFeedback?.impactOccurred("light"); } catch {}
+      document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       document.getElementById(`tab-${id}`).classList.add("active");
       btn.classList.add("active");
     }
 
-    async function copyCmd(cmd, msg) {
-      try {
-        await navigator.clipboard.writeText(cmd);
-        showToast(msg || `کپی شد: ${cmd}`);
-      } catch {
-        showToast(`دستور: ${cmd}`);
-      }
-    }
-
-    async function runLiveMonitor() {
-      haptic();
-      const log = document.getElementById("monitor-log");
-      log.style.display = "block";
-      if (CONFIG.WORKER_URL.includes("YOUR-WORKER")) {
-        log.textContent = "⚠️ ابتدا آدرس WORKER_URL و WEBHOOK_SECRET را در بالای فایل index.html وارد کن.";
+    function saveSettings() {
+      const w = document.getElementById("cfg-worker").value.trim().replace(/\/$/, "");
+      const s = document.getElementById("cfg-secret").value.trim();
+      const a = document.getElementById("cfg-admin").value.trim();
+      if (!w || !s) {
+        showToast("⚠️ لینک ورکر و رمز WEBHOOK_SECRET الزامی است");
         return;
       }
-      log.textContent = "⏳ در حال اتصال به سرور کلادفلر و پایش کانال‌ها...";
+      localStorage.setItem("tf_worker", w);
+      localStorage.setItem("tf_secret", s);
+      if (a) localStorage.setItem("tf_admin", a);
+      updateConnBadge(true);
+      showToast("✅ ذخیره شد! در حال اتصال...");
+      document.querySelectorAll(".tab-btn")[0].click();
+      syncState();
+    }
+
+    async function callMiniApi(action, payload = "") {
+      const cfg = getCfg();
+      if (!cfg.workerUrl || !cfg.secret) {
+        showToast("⚠️ اول از تب «⚙️ اتصال» لینک ورکر رو وارد کن");
+        document.querySelectorAll(".tab-btn")[3].click();
+        return null;
+      }
       try {
-        const url = `${CONFIG.WORKER_URL}?cron=1&secret=${encodeURIComponent(CONFIG.WEBHOOK_SECRET)}`;
-        const res = await fetch(url);
+        const res = await fetch(`${cfg.workerUrl}?miniapp=1`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ secret: cfg.secret, action, payload }),
+        });
         const data = await res.json();
-        if (data.ok) {
-          log.textContent = `✅ پایش با موفقیت انجام شد!\n📡 کانال‌ها: ${data.channels} | 🌐 RSS: ${data.rssCount}\n📄 مطالب بررسی‌شده: ${data.checkedCount}\n🚨 خبرهای مرتبط: ${data.foundCount}`;
-          showToast("✅ پایش انجام شد");
-        } else {
-          log.textContent = "⚠️ پاسخ نامعتبر از سرور دریافت شد.";
+        if (!res.ok || !data.ok) {
+          showToast(`❌ خطا: ${data.error || "رمز اشتباه است"}`);
+          return null;
         }
+        return data;
       } catch (err) {
-        log.textContent = `❌ خطا در اتصال به ورکر:\n${err.message}`;
+        showToast("❌ خطا در ارتباط با سرور کلادفلر");
+        return null;
       }
     }
 
-    async function copyFormattedPost() {
+    async function syncState() {
+      const data = await callMiniApi("state");
+      if (!data) return;
+      document.getElementById("st-sleep").textContent = data.sleep ? "روشن ✅" : "خاموش";
+      document.getElementById("st-emg").textContent = data.emergency ? "روشن 🚨" : "خاموش";
+      document.getElementById("st-model").textContent = data.model || "Lite";
+      document.getElementById("st-ch").textContent = `${data.channelsCount || 0} کانال`;
+      showToast("🔄 وضعیت بروزرسانی شد");
+    }
+
+    async function execBotCmd(cmd) {
+      const log = document.getElementById("dash-log");
+      log.style.display = "block";
+      log.textContent = `⏳ در حال اجرای ${cmd} در ربات...`;
+      const data = await callMiniApi("cmd", cmd);
+      if (data) {
+        log.textContent = `✅ دستور ${cmd} در ربات اجرا شد و نتیجه به پی‌وی تلگرامت فرستاده شد.`;
+        showToast("✅ در ربات اجرا شد!");
+        syncState();
+      } else {
+        log.textContent = "⚠️ اجرای دستور ناموفق بود. تنظیمات اتصال را چک کن.";
+      }
+    }
+
+    async function sendDraftToBot() {
       const title = document.getElementById("post-title").value.trim();
       const body = document.getElementById("post-body").value.trim();
       if (!title && !body) {
-        showToast("⚠️ اول متن خبر را بنویس");
+        showToast("⚠️ متن خبر خالی است");
         return;
       }
-      const full = [title, body, CONFIG.SIGNATURE].filter(Boolean).join("\n\n");
-      await copyCmd(full, "✅ پست با امضای کانال کپی شد!");
+      const full = [title, body].filter(Boolean).join("\n\n");
+      const data = await callMiniApi("cmd", full);
+      if (data) {
+        document.getElementById("post-title").value = "";
+        document.getElementById("post-body").value = "";
+        showToast("🚀 به ربات فرستاده شد! پی‌وی را چک کن");
+      }
     }
 
-    function clearPost() {
-      document.getElementById("post-title").value = "";
-      document.getElementById("post-body").value = "";
-      showToast("🧹 پاک شد");
-    }
-
-    function buildChannelCmd(prefix) {
+    async function runChannelAction(prefix) {
       const val = document.getElementById("channel-input").value.trim();
-      if (!val) {
-        showToast("⚠️ آیدی کانال را وارد کن");
-        return;
-      }
+      if (!val) return showToast("⚠️ آیدی کانال را بنویس");
       const clean = val.startsWith("@") ? val : `@${val}`;
-      copyCmd(`${prefix} ${clean}`, `📋 کپی شد: ${prefix} ${clean}`);
+      const data = await callMiniApi("cmd", `${prefix} ${clean}`);
+      if (data) {
+        document.getElementById("channel-input").value = "";
+        showToast(`✅ ${prefix} ${clean} اجرا شد`);
+        syncState();
+      }
     }
 
-    function buildWatchCmd(prefix) {
+    async function runWatchAction(prefix) {
       const val = document.getElementById("watch-input").value.trim();
-      if (!val) {
-        showToast("⚠️ کلمه کلیدی را وارد کن");
-        return;
+      if (!val) return showToast("⚠️ کلمه کلیدی را بنویس");
+      const data = await callMiniApi("cmd", `${prefix} ${val}`);
+      if (data) {
+        document.getElementById("watch-input").value = "";
+        showToast(`✅ ${prefix} ${val} اجرا شد`);
       }
-      copyCmd(`${prefix} ${val}`, `📋 کپی شد: ${prefix} ${val}`);
     }
   </script>
 </body>

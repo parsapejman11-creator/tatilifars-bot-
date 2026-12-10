@@ -48,6 +48,7 @@ let memMergeBuffer = [];
 const recentNewsHashes = [];
 const seenMonitorPosts = new Set();
 const publishedChannelMsgMap = new Map();
+const memIntruderRate = new Map();
 
 const stats = {
   startedAt: Date.now(),
@@ -57,6 +58,61 @@ const stats = {
   postersCount: 0,
   autoFound: 0,
 };
+
+// --- ابزارهای امنیتی ---
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function handleUnauthorizedAccess(env, cfg, fromUser, actionDesc = "") {
+  if (!fromUser || !fromUser.id) return;
+  const uid = String(fromUser.id);
+  if (uid === cfg.ADMIN_ID) return;
+
+  // بررسی لیست سیاه و محدودیت نرخ (حداکثر ۲ تلاش در دقیقه)
+  if (env.BOT_KV) {
+    try {
+      const blocked = await env.BOT_KV.get(`ban:${uid}`);
+      if (blocked === "1") return;
+
+      const rateKey = `rate:${uid}`;
+      const count = Number((await env.BOT_KV.get(rateKey)) || "0") + 1;
+      if (count > 2) {
+        await env.BOT_KV.put(`ban:${uid}`, "1", { expirationTtl: 86400 * 7 });
+        await tg(cfg, "sendMessage", {
+          chat_id: cfg.ADMIN_ID,
+          text: `🚫 [مسدودسازی خودکار اسپمر]\nکاربر زیر به دلیل ارسال پیام مکرر به مدت ۷ روز در لیست سیاه قرار گرفت:\n👤 نام: ${fromUser.first_name || ""} ${fromUser.last_name || ""}\n🆔 آیدی عددی: ${uid}\n🔗 یوزرنیم: ${fromUser.username ? "@" + fromUser.username : "ندارد"}`,
+        });
+        return;
+      }
+      await env.BOT_KV.put(rateKey, String(count), { expirationTtl: 60 });
+    } catch {}
+  } else {
+    const now = Date.now();
+    const rec = memIntruderRate.get(uid) || { count: 0, ts: now };
+    if (now - rec.ts > 60000) {
+      rec.count = 1;
+      rec.ts = now;
+    } else {
+      rec.count += 1;
+    }
+    memIntruderRate.set(uid, rec);
+    if (rec.count > 2) return;
+  }
+
+  // گزارش مخفی تلاش برای دسترسی به ادمین (بدون پاسخ به فرد غریبه)
+  const fullName = [fromUser.first_name, fromUser.last_name].filter(Boolean).join(" ") || "نامشخص";
+  const username = fromUser.username ? `@${fromUser.username}` : "ندارد";
+  await tg(cfg, "sendMessage", {
+    chat_id: cfg.ADMIN_ID,
+    text: `🛡 [هشدار امنیتی - تلاش برای دسترسی]\nیک کاربر ناشناس به ربات پیام داد (ربات در حالت سکوت کامل پاسخ نداد):\n\n👤 نام: ${fullName}\n🔗 یوزرنیم: ${username}\n🆔 آیدی عددی: ${uid}\n📝 محتوا: ${actionDesc.slice(0, 300) || "بدون متن"}`,
+  });
+}
 
 // --- ابزارهای زمان تهران و Base64 ---
 function getTehranTimeParts(date = new Date()) {
@@ -109,6 +165,7 @@ function getConfig(env) {
   return {
     BOT_TOKEN: env.BOT_TOKEN,
     ADMIN_ID: String(env.ADMIN_ID || ""),
+    WEBHOOK_SECRET: String(env.WEBHOOK_SECRET || ""),
     CHANNEL_ID,
     BACKUP_CHANNEL_ID: env.BACKUP_CHANNEL_ID || "",
     BALE_TOKEN: env.BALE_TOKEN || "",
@@ -1058,9 +1115,35 @@ async function getFarsAqiReport() {
 async function handleUpdate(env, update, baseUrl) {
   const cfg = getConfig(env);
 
+  // --- لایه امنیتی ۵: خروج خودکار در صورت افزوده شدن به گروه یا کانال غریبه ---
+  if (update.my_chat_member) {
+    const mcm = update.my_chat_member;
+    const targetChat = mcm.chat;
+    const status = mcm.new_chat_member?.status;
+    if (targetChat && ["member", "administrator"].includes(status)) {
+      const targetId = String(targetChat.id);
+      const targetUser = targetChat.username ? `@${targetChat.username}` : "";
+      const allowed = [cfg.CHANNEL_ID, cfg.BACKUP_CHANNEL_ID]
+        .filter(Boolean)
+        .map((x) => x.toLowerCase());
+      const isAllowed = allowed.includes(targetId.toLowerCase()) || (targetUser && allowed.includes(targetUser.toLowerCase()));
+      if (!isAllowed) {
+        await tg(cfg, "leaveChat", { chat_id: targetChat.id });
+        await tg(cfg, "sendMessage", {
+          chat_id: cfg.ADMIN_ID,
+          text: `🚨 [حفاظت گروه/کانال]\nربات به یک چت ناشناس اضافه شد و بلافاصله خارج شد:\n📌 نام: ${targetChat.title || "نامشخص"}\n🆔 شناسه: ${targetId} ${targetUser}\n👤 اضافه‌کننده: ${mcm.from?.first_name || ""} (${mcm.from?.id || ""})`,
+        });
+      }
+    }
+    return;
+  }
+
   if (update.callback_query) {
     const cb = update.callback_query;
-    if (String(cb.from.id) !== cfg.ADMIN_ID) return;
+    if (String(cb.from.id) !== cfg.ADMIN_ID) {
+      await handleUnauthorizedAccess(env, cfg, cb.from, `کلیک روی دکمه: ${cb.data || ""}`);
+      return;
+    }
     const data = cb.data || "";
     const chatId = cb.message.chat.id;
     const messageId = cb.message.message_id;
@@ -1075,6 +1158,12 @@ async function handleUpdate(env, update, baseUrl) {
     if (data === "cancel") {
       await tg(cfg, "deleteMessage", { chat_id: chatId, message_id: messageId });
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "❌ لغو شد" });
+      return;
+    }
+    if (data === "confirm_clear_sched") {
+      await saveScheduledPosts(env, []);
+      await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: "🗑 صف پست‌های زمان‌بندی‌شده با تایید شما پاک شد." });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ پاک شد" });
       return;
     }
     if (data.startsWith("menu:")) {
@@ -1320,7 +1409,15 @@ ${bodyText}`,
   }
 
   const msg = update.message;
-  if (!msg || String(msg.chat.id) !== cfg.ADMIN_ID) return;
+  if (!msg) return;
+
+  // --- لایه امنیتی ۲ و ۳: سکوت مطلق و تله‌گذاری برای غریبه‌ها ---
+  const senderId = String(msg.from?.id || msg.chat.id || "");
+  if (senderId !== cfg.ADMIN_ID || String(msg.chat.id) !== cfg.ADMIN_ID) {
+    const contentPreview = msg.text || msg.caption || (msg.photo ? "[ارسال عکس]" : msg.video ? "[ارسال ویدیو]" : "[رسانه/فایل]");
+    await handleUnauthorizedAccess(env, cfg, msg.from || msg.chat, contentPreview);
+    return;
+  }
 
   const chatId = msg.chat.id;
   const textCmd = (msg.text || "").trim();
@@ -1546,8 +1643,18 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
   }
 
   if (textCmd === "/clear_schedules") {
-    await saveScheduledPosts(env, []);
-    await tg(cfg, "sendMessage", { chat_id: chatId, text: "🗑 صف پست‌های زمان‌بندی‌شده پاک شد." });
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "⚠️ مطمئنی می‌خواهی کل صف پست‌های زمان‌بندی‌شده را پاک کنی؟",
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🗑 بله، همه را پاک کن", callback_data: "confirm_clear_sched" },
+            { text: "❌ انصراف", callback_data: "cancel" },
+          ],
+        ],
+      },
+    });
     return;
   }
 
@@ -1563,6 +1670,7 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
       text: [
         "🛠 وضعیت ربات روی Cloudflare Workers",
         `🤖 مدل فعال: ${AVAILABLE_MODELS[activeModelKey].id}`,
+        `🛡 سپر امنیتی: فعال (قفل وبهوک + سکوت مطلق + ضداسپم) ✅`,
         `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
         `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
         `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل ✅" : "تنظیم نشده"}`,
@@ -1682,6 +1790,13 @@ export default {
 
     if (request.method === "GET") {
       if (url.searchParams.get("cron") === "1") {
+        // محافظت از اجرای دستی کرون روی اینترنت با رمز مخفی
+        if (cfg.WEBHOOK_SECRET) {
+          const reqSecret = url.searchParams.get("secret") || "";
+          if (!timingSafeEqual(reqSecret, cfg.WEBHOOK_SECRET)) {
+            return new Response("Forbidden", { status: 403 });
+          }
+        }
         const result = await runAutoMonitor(env, {
           forceAutoPublish: url.searchParams.get("auto") === "1",
           windowMinutes: 18,
@@ -1719,10 +1834,18 @@ export default {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
       }
-      return new Response("TatiliFars Bot is active on Cloudflare Workers.");
+      return new Response("OK");
     }
 
     if (request.method === "POST") {
+      // --- لایه امنیتی ۱: اعتبارسنجی رمز مخفی تلگرام (WEBHOOK_SECRET) ---
+      if (cfg.WEBHOOK_SECRET) {
+        const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+        if (!timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
+          return new Response("Unauthorized", { status: 403 });
+        }
+      }
+
       const update = await request.json();
       ctx.waitUntil(handleUpdate(env, update, `${url.origin}${url.pathname}`));
       return new Response("OK");

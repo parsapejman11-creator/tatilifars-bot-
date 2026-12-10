@@ -112,7 +112,7 @@ async function handleUnauthorizedAccess(env, cfg, fromUser, actionDesc = "") {
   });
 }
 
-// --- ابزارهای زمان تهران و Base64 ---
+// --- ابزارهای زمان تهران، تاریخ شمسی و Base64 ---
 function getTehranTimeParts(date = new Date()) {
   const fmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Tehran",
@@ -128,6 +128,18 @@ function getTehranTimeParts(date = new Date()) {
   const minute = Number(parts.minute);
   const dateKey = `${parts.year}-${parts.month}-${parts.day}`;
   return { hour, minute, dateKey };
+}
+
+function getPersianDateContext() {
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "Asia/Tehran",
+  });
+  return `تاریخ دقیق امروز به وقت ایران: ${fmt.format(now)}`;
 }
 
 function arrayBufferToBase64(buffer) {
@@ -225,6 +237,67 @@ async function getSourceChannels(env, cfg) {
 async function saveSourceChannels(env, list) {
   if (!env.BOT_KV) return;
   await env.BOT_KV.put("source_channels", JSON.stringify(list));
+}
+
+// لیست کانال‌های معتبر (Trusted) برای انتشار مستقیم در حالت خواب
+async function getTrustedChannels(env) {
+  if (!env.BOT_KV) return [];
+  try {
+    const raw = await env.BOT_KV.get("trusted_channels");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveTrustedChannels(env, list) {
+  if (!env.BOT_KV) return;
+  await env.BOT_KV.put("trusted_channels", JSON.stringify(list));
+}
+
+// مدیریت حذف خودکار سنجاق (Auto-Unpin بعد از ۱۲ ساعت)
+async function getPinnedPosts(env) {
+  if (!env.BOT_KV) return [];
+  try {
+    const raw = await env.BOT_KV.get("pinned_posts");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function scheduleAutoUnpin(env, channelMsgId, hours = 12) {
+  if (!env.BOT_KV || !channelMsgId) return;
+  const list = await getPinnedPosts(env);
+  list.push({ channelMsgId, unpinAt: Date.now() + hours * 60 * 60 * 1000 });
+  await env.BOT_KV.put("pinned_posts", JSON.stringify(list.slice(-15)));
+}
+
+async function processAutoUnpins(env) {
+  if (!env.BOT_KV) return;
+  const list = await getPinnedPosts(env);
+  if (list.length === 0) return;
+
+  const cfg = getConfig(env);
+  const now = Date.now();
+  const remaining = [];
+
+  for (const item of list) {
+    if (item.unpinAt <= now) {
+      try {
+        await tg(cfg, "unpinChatMessage", {
+          chat_id: cfg.CHANNEL_ID,
+          message_id: item.channelMsgId,
+        });
+      } catch {}
+    } else {
+      remaining.push(item);
+    }
+  }
+
+  if (remaining.length !== list.length) {
+    await env.BOT_KV.put("pinned_posts", JSON.stringify(remaining));
+  }
 }
 
 async function getWatchKeywords(env) {
@@ -598,7 +671,7 @@ function buildConfirmKeyboard(action, b, r, p) {
   const labels = {
     pub0: "✅ بله، منتشر کن (تلگرام + بله)",
     pub1: "🔕 بله، بی‌صدا منتشر کن",
-    pubpin: "📌 بله، منتشر و سنجاق کن",
+    pubpin: "📌 بله، منتشر و سنجاق کن (حذف خودکار ۱۲ساعته)",
     pubboth: "📢 بله، در همه کانال‌ها بفرست",
   };
   return {
@@ -632,6 +705,39 @@ async function callGemini(env, parts, temperature = 0.3) {
     }
   }
   throw new Error(lastError);
+}
+
+// --- OCR خودکار تصاویر کانال‌های منبع ---
+async function extractClosureTextFromImageUrl(env, imageUrl) {
+  try {
+    const imgRes = await fetch(imageUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+    if (!imgRes.ok) return null;
+    const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+    if (!contentType.startsWith("image/")) return null;
+    const ab = await imgRes.arrayBuffer();
+    if (ab.byteLength < 3000 || ab.byteLength > 4 * 1024 * 1024) return null;
+
+    const base64Image = arrayBufferToBase64(ab);
+    const prompt = `${getPersianDateContext()}
+این تصویر از یک کانال خبری دریافت شده است. بررسی کن:
+1. آیا این تصویر یک نامه رسمی استانداری/آموزش و پرورش، پوستر اطلاعیه یا خبر درباره تعطیلی یا غیرحضوری شدن مدارس و دانشگاه‌های «استان فارس / شیراز» یا «سراسر کشور» است؟
+2. اگر نیست (یا تبلیغ، عکس معمولی، یا مربوط به استان دیگر است) فقط و فقط NO برگردان.
+3. اگر هست، متن کامل، دقیق و رسمی داخل تصویر را استخراج کن (بدون واترمارک، بدون آیدی کانال دیگر و بدون **).`;
+
+    const out = await callGemini(
+      env,
+      [
+        { text: prompt },
+        { inlineData: { mimeType: contentType.split(";")[0], data: base64Image } },
+      ],
+      0.1
+    );
+    if (!out || /^NO\b/i.test(out.trim())) return null;
+    stats.ocrCount += 1;
+    return cleanText(out);
+  } catch {
+    return null;
+  }
 }
 
 // --- پایش خودکار کانال‌های تلگرام + خبرگزاری‌های رسمی (RSS) ---
@@ -669,12 +775,40 @@ async function fetchRecentChannelPosts(channelUsername, windowMinutes = 18) {
   for (const block of blocks) {
     const postMatch = block.match(/data-post="([^"]+)"/);
     const timeMatch = block.match(/datetime="([^"]+)"/);
-    const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
-    if (!postMatch || !timeMatch || !textMatch) continue;
+    if (!postMatch || !timeMatch) continue;
+
     const postTime = new Date(timeMatch[1]).getTime();
     if (isNaN(postTime) || now - postTime > maxAgeMs || now - postTime < -60000) continue;
-    const rawText = decodeHtmlEntities(textMatch[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trim();
-    if (rawText.length >= 20) posts.push({ postId: postMatch[1], text: rawText, sourceLabel: `@${channelUsername}` });
+
+    const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+    const rawText = textMatch
+      ? decodeHtmlEntities(textMatch[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trim()
+      : "";
+
+    const photoMatch = block.match(/tgme_widget_message_photo_wrap[^>]*style="[^"]*background-image:url\('([^']+)'\)/);
+    const photoUrl = photoMatch ? photoMatch[1] : null;
+
+    if (rawText.length >= 20) {
+      posts.push({
+        postId: postMatch[1],
+        text: rawText,
+        photoUrl,
+        isImageOnly: false,
+        isRss: false,
+        channelUsername,
+        sourceLabel: `@${channelUsername}`,
+      });
+    } else if (photoUrl) {
+      posts.push({
+        postId: postMatch[1],
+        text: rawText,
+        photoUrl,
+        isImageOnly: true,
+        isRss: false,
+        channelUsername,
+        sourceLabel: `@${channelUsername} (تصویر/نامه)`,
+      });
+    }
   }
   return posts;
 }
@@ -704,7 +838,15 @@ async function fetchRecentRssPosts(feed, windowMinutes = 25) {
       const link = linkM ? linkM[1].trim() : title.slice(0, 50);
       const combined = desc ? `${title}\n${desc}` : title;
       if (combined.length >= 20) {
-        posts.push({ postId: `rss:${feed.name}:${link}`, text: combined, sourceLabel: `خبرگزاری ${feed.name}` });
+        posts.push({
+          postId: `rss:${feed.name}:${link}`,
+          text: combined,
+          photoUrl: null,
+          isImageOnly: false,
+          isRss: true,
+          channelUsername: "",
+          sourceLabel: `خبرگزاری ${feed.name}`,
+        });
       }
     }
     return posts;
@@ -728,14 +870,16 @@ async function verifyAndRewriteAutoNews(env, rawText, existingChannelPosts = [])
   const preCleaned = cleanText(rawText);
   const isEmergency = await getEmergencyMode(env);
 
-  const prompt = `تو سردبیر هوشمند کانال «تعطیلی مدارس شیراز و فارس» هستی. متن زیر از یک منبع خبری دریافت شده است. آن را با دقت بررسی کن:
+  const prompt = `${getPersianDateContext()}
+تو سردبیر هوشمند کانال «تعطیلی مدارس شیراز و فارس» هستی. متن زیر از یک منبع خبری دریافت شده است. آن را با دقت بررسی کن:
 1. آیا این متن درباره تعطیلی، غیرحضوری شدن، احتمال تعطیلی یا وضعیت مدارس و دانشگاه‌های «استان فارس / شیراز» یا «سراسر کشور» است؟
 2. لیست آخرین پست‌های منتشرشده در کانال خودمان را به دقت ببین. اگر موضوع اصلی این خبر (مثلاً تعطیلی شنبه یا مجازی شدن مدارس در همان تاریخ) قبلاً در کانال ما منتشر شده است، حتی اگر از منبع دیگری باشد یا جزئیات اداری بیشتری داشته باشد، فقط و فقط NO برگردان. تنها زمانی «🔄 تکمیلی:» بزن که تصمیم قبلی نقض شده باشد یا شهر/مقطع جدیدی که قبلاً حضوری بوده الان تعطیل شده باشد.
 3. اگر مربوط به استان دیگر یا بی‌ربط است فقط NO برگردان.
-4. خط اول را دقیقاً با یکی از این دو برچسب شروع کن:
+4. با توجه به تاریخ دقیق امروز، روز هفته و تاریخ (امروز/فردا) را دقیق و بدون اشتباه بنویس.
+5. خط اول را دقیقاً با یکی از این دو برچسب شروع کن:
    - اگر از استانداری، آموزش و پرورش یا مراجع رسمی قطعی شده: ${isEmergency ? "🚨 فوری | رسمی و قطعی" : "✅ رسمی و قطعی"}
    - اگر صرفاً احتمال یا غیررسمی است: 🔴 غیررسمی / احتمال
-5. هرگونه نام کانال دیگر، آیدی، لینک، هشتگ و جمله تبلیغاتی را حذف کن؛ نام نهادهای رسمی را حفظ کن. بدون ** و بدون امضا.
+6. هرگونه نام کانال دیگر، آیدی، لینک، هشتگ و جمله تبلیغاتی را حذف کن؛ نام نهادهای رسمی را حفظ کن. بدون ** و بدون امضا.
 
 آخرین پست‌های کانال خودمان:
 ${existingBlock}
@@ -753,8 +897,12 @@ ${preCleaned}`;
 async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 18 } = {}) {
   const cfg = getConfig(env);
   const sourceChannels = await getSourceChannels(env, cfg);
+  const trustedChannels = (await getTrustedChannels(env)).map((c) => c.toLowerCase());
   let checkedCount = 0;
   let foundCount = 0;
+  let ocrUsedThisRun = 0;
+  const MAX_OCR_PER_RUN = 3;
+
   const shouldAutoPublish = forceAutoPublish || (await getSleepMode(env));
   const ownRecentPosts = await fetchOwnChannelRecentTexts(cfg, 20);
   const history = await getClosureHistory(env);
@@ -784,6 +932,17 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   for (const post of allPosts) {
     checkedCount += 1;
     if (await isPostAlreadyHandled(env, post.postId, post.text)) continue;
+
+    // اگر پست فقط تصویر (نامه/پوستر) باشد، با OCR خودکار متنش را می‌خوانیم
+    if (post.isImageOnly && post.photoUrl) {
+      if (ocrUsedThisRun >= MAX_OCR_PER_RUN) continue;
+      ocrUsedThisRun += 1;
+      await markPostAsHandled(env, post.postId, "");
+      const ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
+      if (!ocrText || ocrText.length < 20) continue;
+      post.text = ocrText;
+      if (await isPostAlreadyHandled(env, null, post.text)) continue;
+    }
 
     const matchedWatch = watchKeywords.find((kw) => post.text.includes(kw));
     const isClosure = matchesClosureKeywords(post.text);
@@ -818,7 +977,13 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
 
     const finalPost = formatWithSignature(result.text, 4090);
 
-    if (shouldAutoPublish && result.isOfficial) {
+    // بررسی اعتبار منبع برای انتشار مستقیم در حالت خواب
+    const isTrustedSource =
+      post.isRss ||
+      trustedChannels.length === 0 ||
+      trustedChannels.includes((post.channelUsername || "").toLowerCase());
+
+    if (shouldAutoPublish && result.isOfficial && isTrustedSource) {
       const pubRes = await tg(cfg, "sendMessage", {
         chat_id: cfg.CHANNEL_ID,
         text: finalPost,
@@ -831,13 +996,16 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
         await publishToBale(cfg, { text: finalPost });
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `🌙 [پایش خودکار حالت خواب]\nخبر رسمی از ${post.sourceLabel} مستقیم در تلگرام و بله منتشر شد:\n\n${result.text.slice(0, 300)}...`,
+          text: `🌙 [پایش خودکار حالت خواب - منبع معتبر]\nخبر رسمی از ${post.sourceLabel} مستقیم در تلگرام و بله منتشر شد:\n\n${result.text.slice(0, 300)}...`,
         });
       }
     } else {
+      const trustNote = shouldAutoPublish && result.isOfficial && !isTrustedSource
+        ? " (منبع در لیست /trusted نیست؛ منتظر تایید تو)"
+        : "";
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
-        text: `🔎 [پایش خودکار از ${post.sourceLabel}]\n\n${finalPost}`,
+        text: `🔎 [پایش خودکار از ${post.sourceLabel}${trustNote}]\n\n${finalPost}`,
         disable_web_page_preview: true,
         reply_markup: buildKeyboard({ withBtn: true }),
       });
@@ -909,7 +1077,8 @@ async function generateCityMatrix(env) {
   const ownPosts = await fetchOwnChannelRecentTexts(cfg, 12);
   const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "اطلاعیه‌ای ثبت نشده است.";
 
-  const prompt = `بر اساس آخرین اطلاعیه‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک «جدول و لیست جمع‌بندی وضعیت شهرهای استان فارس» بساز:
+  const prompt = `${getPersianDateContext()}
+بر اساس آخرین اطلاعیه‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک «جدول و لیست جمع‌بندی وضعیت شهرهای استان فارس» بساز:
 - خط اول تیتر: 📅 جدول وضعیت مدارس شهرهای استان فارس
 - بعد از یک خط خالی، برای هر شهری که در اطلاعیه‌ها اسمش آمده (و شیراز در اولویت اول)، در یک خط مرتب با ▪️ بنویس:
   ▪️ نام شهر: وضعیت (🔴 غیرحضوری / 🟢 حضوری / 🟡 تغییر ساعت) | مقاطع تحصیلی
@@ -929,7 +1098,9 @@ async function runNightlySummary(env, { manual = false } = {}) {
   const ownPosts = await fetchOwnChannelRecentTexts(cfg, 10);
   const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "پستی ثبت نشده است.";
 
-  const prompt = `بر اساس آخرین پست‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک پیام کوتاه و رسمی «جمع‌بندی شبانه وضعیت مدارس برای فردا» بنویس:
+  const prompt = `${getPersianDateContext()}
+بر اساس آخرین پست‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک پیام کوتاه و رسمی «جمع‌بندی شبانه وضعیت مدارس برای فردا» بنویس:
+- با توجه به تاریخ دقیق امروز، نام روز فردا را درست بنویس.
 - اگر در پست‌های اخیر تعطیلی یا غیرحضوری شدن برای فردا اعلام شده، خلاصه دقیق شهرها و مقاطع را بنویس.
 - اگر هیچ تصمیم قطعی برای تعطیلی فردا اعلام نشده، بنویس که تا این لحظه اطلاعیه‌ای مبنی بر تعطیلی صادر نشده و مدارس فردا طبق روال عادی دایر هستند.
 - با تیتر «🌙 جمع‌بندی شبانه وضعیت مدارس فارس» شروع کن. بدون ** و بدون امضا.
@@ -1261,7 +1432,10 @@ async function handleUpdate(env, update, baseUrl) {
         stats.published += 1;
         const chId = res.result.message_id;
         publishedChannelMsgMap.set(messageId, { channelMsgId: chId, isCaption: isCap });
-        if (shouldPin) await tg(cfg, "pinChatMessage", { chat_id: cfg.CHANNEL_ID, message_id: chId });
+        if (shouldPin) {
+          await tg(cfg, "pinChatMessage", { chat_id: cfg.CHANNEL_ID, message_id: chId });
+          await scheduleAutoUnpin(env, chId, 12);
+        }
         if (action === "pubboth" && cfg.BACKUP_CHANNEL_ID) {
           await tg(cfg, "copyMessage", { ...copyBody, chat_id: cfg.BACKUP_CHANNEL_ID });
         }
@@ -1271,9 +1445,10 @@ async function handleUpdate(env, update, baseUrl) {
         await addClosureHistory(env, postText);
         await markPostAsHandled(env, null, postText);
         const baleRes = await publishToBale(cfg, { text: postText, photoFileId });
+        const pinNote = shouldPin ? " + سنجاق ۱۲ساعته" : "";
         const statusLabel = baleRes.ok
-          ? "✅ منتشر شد در تلگرام + بله (ریپلای = ویرایش)"
-          : "✅ منتشر شد در تلگرام (ریپلای = ویرایش)";
+          ? `✅ منتشر شد در تلگرام + بله${pinNote}`
+          : `✅ منتشر شد در تلگرام${pinNote}`;
 
         await tg(cfg, "editMessageReplyMarkup", {
           chat_id: chatId,
@@ -1332,7 +1507,7 @@ async function handleUpdate(env, update, baseUrl) {
             env,
             [
               {
-                text: "فقط تیتر اصلی و پیام کلیدی این تصویر را برای کانال «تعطیلی مدارس شیراز و فارس» کوتاه و رسمی بنویس. هرگونه آیدی، لینک، واترمارک یا نام کانال‌های دیگر را کاملاً حذف کن. بدون ** و بدون امضا.",
+                text: `${getPersianDateContext()}\nفقط تیتر اصلی و پیام کلیدی این تصویر را برای کانال «تعطیلی مدارس شیراز و فارس» کوتاه و رسمی بنویس. هرگونه آیدی، لینک، واترمارک یا نام کانال‌های دیگر را کاملاً حذف کن. بدون ** و بدون امضا.`,
               },
               { inlineData: { mimeType, data: base64Image } },
             ],
@@ -1355,9 +1530,10 @@ async function handleUpdate(env, update, baseUrl) {
       const bodyText = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔍 در حال راستی‌آزمایی خبر..." });
       try {
-        const verifyPrompt = `تو کارشناس راستی‌آزمایی اخبار تعطیلی مدارس هستی. متن زیر را بررسی کن و در حداکثر ۴ خط خیلی کوتاه و شفاف به ادمین گزارش بده:
+        const verifyPrompt = `${getPersianDateContext()}
+تو کارشناس راستی‌آزمایی اخبار تعطیلی مدارس هستی. متن زیر را بررسی کن و در حداکثر ۴ خط خیلی کوتاه و شفاف به ادمین گزارش بده:
 1. وضعیت اعتبار: (🟢 به نظر رسمی می‌آید / 🟡 نیاز به بررسی بیشتر / 🔴 مشکوک به شایعه یا غیررسمی)
-2. دلیل کوتاه (آیا به منبع رسمی مثل استانداری یا آموزش و پرورش اشاره دارد؟ آیا تاریخ و جزئیات دقیق است یا مبهم و قدیمی؟)
+2. دلیل کوتاه (آیا به منبع رسمی مثل استانداری یا آموزش و پرورش اشاره دارد؟ آیا تاریخ آن با تاریخ امروز همخوانی دارد یا قدیمی است؟)
 3. پیشنهاد به ادمین (منتشر شود، صبر کند یا تکذیبیه بزند). بدون ** بنویس.
 
 متن خبر:
@@ -1401,17 +1577,18 @@ ${bodyText}`;
 
 متن ورودی:
 ${rawBody}`,
-        ai: `تو سردبیر حرفه‌ای کانال «تعطیلی مدارس شیراز و فارس» هستی. ${isEmergency ? "الان حالت اضطراری فعال است؛ لحن خبر را فوری و قاطع بنویس." : ""} متن زیر را با لحن خبری رسمی، روان و ساختار شیک و خوانا بازنویسی کن:
+        ai: `${getPersianDateContext()}
+تو سردبیر حرفه‌ای کانال «تعطیلی مدارس شیراز و فارس» هستی. ${isEmergency ? "الان حالت اضطراری فعال است؛ لحن خبر را فوری و قاطع بنویس." : ""} متن زیر را با لحن خبری رسمی، روان و ساختار شیک و خوانا بازنویسی کن:
 - خط اول را با یک نشانه رسمی متناسب با موضوع (فقط یکی از این‌ها: ${isEmergency ? "🚨 فوری |" : "🔴"} برای خبر فوری/تعطیلی، 📢 برای اطلاعیه، 🌤 برای هواشناسی، 🛡 برای تکذیب شایعه، یا 🔄 تکمیلی اگر این خبر اصلاحیه/تکمیل تصمیم‌های قبلی زیر است) و یک تیتر کوتاه و دقیق شروع کن.
 - بعد از تیتر یک خط خالی بگذار.
-- جزئیات مهم (شهرها، مقاطع تحصیلی، تاریخ و وضعیت حضوری/غیرحضوری) را با خطوط مرتب و علامت ▪️ جدا کن تا خواندنش راحت باشد. از ایموجی‌های اضافه و شلوغ استفاده نکن.
+- جزئیات مهم (شهرها، مقاطع تحصیلی، تاریخ دقیق و وضعیت حضوری/غیرحضوری) را با خطوط مرتب و علامت ▪️ جدا کن تا خواندنش راحت باشد. از ایموجی‌های اضافه و شلوغ استفاده نکن.
 ${historyBlock}
 ${antiSpamRules}
 
 متن ورودی:
 ${bodyText}`,
-        sum: `متن زیر را برای کانال «تعطیلی مدارس شیراز و فارس» با یک تیتر کوتاه در خط اول (شروع با 🔴 یا 📢) و حداکثر ۳ خط کلیدی با ▪️ خلاصه کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
-        split: `متن زیر را برای کانال «تعطیلی مدارس شیراز و فارس» با یک تیتر کوتاه در خط اول (شروع با 📢) و تفکیک دقیق مقاطع تحصیلی و شهرها با ▪️ مرتب کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
+        sum: `${getPersianDateContext()}\nمتن زیر را برای کانال «تعطیلی مدارس شیراز و فارس» با یک تیتر کوتاه در خط اول (شروع با 🔴 یا 📢) و حداکثر ۳ خط کلیدی با ▪️ خلاصه کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
+        split: `${getPersianDateContext()}\nمتن زیر را برای کانال «تعطیلی مدارس شیراز و فارس» با یک تیتر کوتاه در خط اول (شروع با 📢) و تفکیک دقیق مقاطع تحصیلی و شهرها با ▪️ مرتب کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
       };
       try {
         stats.aiRewrites += 1;
@@ -1475,6 +1652,44 @@ ${bodyText}`,
   const chatId = msg.chat.id;
   const textCmd = (msg.text || "").trim();
 
+  // --- مدیریت کانال‌های معتبر برای حالت خواب (/trust, /untrust, /trusted) ---
+  if (textCmd.startsWith("/trust ")) {
+    const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    if (!ch) return;
+    const list = await getTrustedChannels(env);
+    if (!list.some((c) => c.toLowerCase() === ch.toLowerCase())) {
+      list.push(ch);
+      await saveTrustedChannels(env, list);
+    }
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `🛡 کانال @${ch} به لیست «منابع معتبر حالت خواب» اضافه شد.\nفقط خبرهای رسمی این لیست + خبرگزاری‌های RSS در حالت خواب مستقیم منتشر می‌شوند.\n\nلیست معتبرها: ${list.map((c) => "@" + c).join(" ، ")}`,
+    });
+    return;
+  }
+
+  if (textCmd.startsWith("/untrust ")) {
+    const ch = textCmd.slice(9).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    const list = (await getTrustedChannels(env)).filter((c) => c.toLowerCase() !== ch.toLowerCase());
+    await saveTrustedChannels(env, list);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `🗑 کانال @${ch} از لیست منابع معتبر حذف شد.\nلیست فعلی: ${list.length ? list.map((c) => "@" + c).join(" ، ") : "خالی (همه کانال‌ها مجاز)"}`,
+    });
+    return;
+  }
+
+  if (textCmd === "/trusted") {
+    const list = await getTrustedChannels(env);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: list.length
+        ? `🛡 کانال‌های معتبر (مجاز برای انتشار مستقیم در حالت خواب):\n${list.map((c, i) => `${i + 1}. @${c}`).join("\n")}\n\n🌐 خبرگزاری‌های RSS نیز همیشه معتبر محسوب می‌شوند.\nافزودن: /trust @channel\nحذف: /untrust @channel`
+        : "🛡 لیست کانال‌های معتبر خالی است (در حالت خواب همه کانال‌های منبع در صورت رسمی بودن خبر منتشر می‌شوند).\n\nبرای محدود کردن انتشار خودکار به کانال‌های خاص بزن:\n/trust @channel",
+    });
+    return;
+  }
+
   // --- مدیریت پویای کانال‌های منبع (/addch, /delch, /channels) ---
   if (textCmd.startsWith("/addch ")) {
     const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
@@ -1516,7 +1731,8 @@ ${bodyText}`,
     const items = buf.slice(-Math.min(countArg, 6));
     const wait = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🧩 در حال ادغام ${items.length} خبر اخیر...` });
     try {
-      const mergePrompt = `تو سردبیر کانال «تعطیلی مدارس شیراز و فارس» هستی. این ${items.length} خبر جداگانه را با هم ادغام کن و یک اطلاعیه جامع، منظم و بدون تکرار بنویس:
+      const mergePrompt = `${getPersianDateContext()}
+تو سردبیر کانال «تعطیلی مدارس شیراز و فارس» هستی. این ${items.length} خبر جداگانه را با هم ادغام کن و یک اطلاعیه جامع، منظم و بدون تکرار بنویس:
 - خط اول یک تیتر کوتاه و جامع (شروع با 🔴 یا 📢).
 - بعد از یک خط خالی، جزئیات شهرها و مقاطع را با ▪️ مرتب جدا کن.
 - هیچ نام کانال دیگر، لینک، آیدی، ** یا امضا نگذار.
@@ -1607,7 +1823,7 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
       text: nextState
-        ? `🌙 حالت خواب روشن شد! (ذخیره در ${env.BOT_KV ? "حافظه دائمی KV ✅" : "حافظه موقت"})\nفقط خبرهای رسمی و قطعی مستقیم در تلگرام و بله منتشر می‌شوند.`
+        ? `🌙 حالت خواب روشن شد! (ذخیره در ${env.BOT_KV ? "حافظه دائمی KV ✅" : "حافظه موقت"})\nفقط خبرهای رسمی و قطعی از منابع معتبر مستقیم در تلگرام و بله منتشر می‌شوند.`
         : "☀️ حالت خواب خاموش شد.",
     });
     return;
@@ -1615,12 +1831,12 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
 
   if (textCmd === "/check") {
     const sourceChannels = await getSourceChannels(env, cfg);
-    const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🔎 در حال پایش ${sourceChannels.length} کانال و ${RSS_FEEDS.length} خبرگزاری...` });
+    const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🔎 در حال پایش ${sourceChannels.length} کانال (متن + عکس) و ${RSS_FEEDS.length} خبرگزاری...` });
     const res = await runAutoMonitor(env, { forceAutoPublish: false, windowMinutes: 30 });
     await tg(cfg, "editMessageText", {
       chat_id: chatId,
       message_id: waitMsg.result.message_id,
-      text: `✅ پایش انجام شد.\n📡 کانال‌ها: ${res.channels} | 🌐 خبرگزاری‌های RSS: ${res.rssCount}\n📄 مطالب بررسی‌شده: ${res.checkedCount}\n🚨 خبرهای مرتبط: ${res.foundCount}`,
+      text: `✅ پایش هوشمند انجام شد.\n📡 کانال‌ها: ${res.channels} | 🌐 خبرگزاری‌های RSS: ${res.rssCount}\n📄 مطالب بررسی‌شده: ${res.checkedCount}\n🚨 خبرهای مرتبط: ${res.foundCount}`,
     });
     return;
   }
@@ -1717,21 +1933,25 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
     const schedList = await getScheduledPosts(env);
     const watchList = await getWatchKeywords(env);
     const sourceChannels = await getSourceChannels(env, cfg);
+    const trustedList = await getTrustedChannels(env);
+    const pinnedList = await getPinnedPosts(env);
     const baleReady = !!(cfg.BALE_TOKEN && cfg.BALE_CHANNEL_ID);
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
       text: [
         "🛠 وضعیت ربات روی Cloudflare Workers",
+        `📅 ${getPersianDateContext()}`,
         `🤖 مدل فعال: ${AVAILABLE_MODELS[activeModelKey].id}`,
         `🛡 سپر امنیتی: فعال (قفل وبهوک + سکوت مطلق + ضداسپم) ✅`,
         `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
         `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
-        `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل (قفل ضدتکرار ۲۴ساعته) ✅" : "تنظیم نشده"}`,
+        `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل (ضدتکرار ۲۴ساعته + Auto-Unpin) ✅" : "تنظیم نشده"}`,
         `🔄 انتشار هم‌زمان بله: ${baleReady ? `متصل (${cfg.BALE_CHANNEL_ID}) ✅` : "تنظیم نشده"}`,
-        `📡 کانال‌های پایش: ${sourceChannels.length} کانال | 🌐 RSS: ${RSS_FEEDS.length} خبرگزاری`,
+        `📡 پایش هوشمند (متن + OCR عکس): ${sourceChannels.length} کانال | 🌐 RSS: ${RSS_FEEDS.length} خبرگزاری`,
+        `🛡 منابع معتبر (/trusted): ${trustedList.length ? trustedList.map((c) => "@" + c).join(" ، ") : "همه کانال‌ها"}`,
+        `📌 سنجاق‌های در صف حذف خودکار (۱۲ساعته): ${pinnedList.length}`,
         `🔔 کلمات کلیدی (/watch): ${watchList.length ? watchList.join(" ، ") : "ندارد"}`,
         `⏰ پست‌های زمان‌بندی‌شده: ${schedList.length}`,
-        `🧩 ادغام‌کننده (/merge) + پوستر جدول/هوا + واترمارک: فعال ✅`,
       ].join("\n"),
     });
     return;
@@ -1818,7 +2038,7 @@ ${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
   }
 
   if (aiChatMode && textCmd && !textCmd.startsWith("/")) {
-    const reply = await callGemini(env, [{ text: textCmd }], 0.6);
+    const reply = await callGemini(env, [{ text: `${getPersianDateContext()}\n${textCmd}` }], 0.6);
     await tg(cfg, "sendMessage", { chat_id: chatId, text: reply.slice(0, 4090) });
     return;
   }
@@ -1854,6 +2074,7 @@ export default {
           windowMinutes: 18,
         });
         await processScheduledPosts(env);
+        await processAutoUnpins(env);
         await runAutoWeatherAndAqi(env);
         return new Response(JSON.stringify({ ok: true, ...result }), {
           headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -1910,6 +2131,7 @@ export default {
       Promise.all([
         runAutoMonitor(env, { forceAutoPublish: false, windowMinutes: 18 }),
         processScheduledPosts(env),
+        processAutoUnpins(env),
         runAutoWeatherAndAqi(env),
       ])
     );

@@ -59,7 +59,7 @@ const stats = {
   autoFound: 0,
 };
 
-// --- ابزارهای عمومی، تبدیل اعداد و ساعت ۱۲/۲۴ ساعته ---
+// --- ابزارهای عمومی، تبدیل اعداد و پارس ساعت ۲۴ و ۱۲ ساعته ---
 function toEnglishDigits(str) {
   return String(str || "")
     .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
@@ -89,12 +89,13 @@ function parseUserTime(input) {
   return { hour, minute };
 }
 
-function format12HourTime(hour24, minute) {
-  const h = Number(hour24) % 24;
-  const m = String(Number(minute)).padStart(2, "0");
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${String(h12).padStart(2, "0")}:${m} ${period}`;
+function formatDualTime(hour, minute) {
+  const h24 = String(hour).padStart(2, "0");
+  const minStr = String(minute).padStart(2, "0");
+  const ampm = hour >= 12 ? "PM" : "AM";
+  const h12Num = hour % 12 === 0 ? 12 : hour % 12;
+  const h12 = String(h12Num).padStart(2, "0");
+  return `${h24}:${minStr} (${h12}:${minStr} ${ampm})`;
 }
 
 function sleepMs(ms) {
@@ -196,7 +197,7 @@ function getPersianDateContext() {
 function isQuietHours() {
   const { hour, minute } = getTehranTimeParts();
   const mins = hour * 60 + minute;
-  return mins >= 60 && mins < 330; // 01:00 AM تا 05:30 AM
+  return mins >= 60 && mins < 330; // 01:00 تا 05:30 بامداد
 }
 
 function arrayBufferToBase64(buffer) {
@@ -491,7 +492,7 @@ async function getDailyArchive(env, dateKey = getTehranTimeParts().dateKey) {
 async function addDailyArchive(env, cfg, channelMsgId, text) {
   if (!env.BOT_KV || !channelMsgId) return;
   const { dateKey, hour, minute } = getTehranTimeParts();
-  const timeStr = format12HourTime(hour, minute);
+  const timeStr = formatDualTime(hour, minute);
   const list = await getDailyArchive(env, dateKey);
   const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
   const link = ownUser && !/^-?\d+$/.test(ownUser) ? `https://t.me/${ownUser}/${channelMsgId}` : `#${channelMsgId}`;
@@ -1032,7 +1033,7 @@ function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false, m
       { text: "⏳ موقت (حذف ۲۴ساعته)", callback_data: `ask:pubtemp:${b}:${r}:${p}` },
     ],
     [
-      { text: "🔥 اوج بازدید (08:30 PM)", callback_data: `ask:pubpeak:${b}:${r}:${p}` },
+      { text: "🔥 اوج بازدید (۲۰:۳۰)", callback_data: `ask:pubpeak:${b}:${r}:${p}` },
       { text: "⏱ تاخیر ۳دقیقه‌ای", callback_data: `ask:pubdelay:${b}:${r}:${p}` },
     ],
     [
@@ -1053,7 +1054,7 @@ function buildConfirmKeyboard(action, b, r, p) {
     pub1: "🔕 بله، بی‌صدا منتشر کن",
     pubpin: "📌 بله، منتشر و سنجاق کن (حذف خودکار ۱۲ساعته)",
     pubtemp: "⏳ بله، منتشر کن (حذف خودکار ۲۴ساعته)",
-    pubpeak: "🔥 بله، برای ساعت اوج (08:30 PM) زمان‌بندی کن",
+    pubpeak: "🔥 بله، برای ساعت اوج (20:30 / 08:30 PM) زمان‌بندی کن",
     pubdelay: "⏱ بله، با تاخیر ۳ دقیقه‌ای از الان بفرست",
     pubboth: "📢 بله، در همه کانال‌ها بفرست",
   };
@@ -1418,7 +1419,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   return { checkedCount, foundCount, channels: sourceChannels.length, rssCount: RSS_FEEDS.length };
 }
 
-// --- زمان‌بندی پست‌ها (Scheduler ضد خطا + تلاش مجدد + نمایش ۱۲ ساعته AM/PM) ---
+// --- زمان‌بندی پست‌ها (Scheduler ضد خطا + نمایش هم‌زمان ۲۴ و ۱۲ ساعته) ---
 async function getScheduledPosts(env) {
   if (!env.BOT_KV) return [];
   try {
@@ -1440,12 +1441,12 @@ function formatSchedulesListText(list) {
   const lines = list.map((it, i) => {
     const dayLabel = getScheduleDayLabel(it.targetTs);
     const tParts = getTehranTimeParts(new Date(it.targetTs));
-    const displayTime = format12HourTime(tParts.hour, tParts.minute);
-    const tag = it.timeStr && it.timeStr.includes("(") ? " " + it.timeStr.slice(it.timeStr.indexOf("(")) : "";
+    const displayTime = formatDualTime(tParts.hour, tParts.minute);
+    const tag = it.tag ? ` ${it.tag}` : "";
     const retryNote = it.retries ? ` (تلاش مجدد ${it.retries})` : "";
-    return `${i + 1}. 📅 ${dayLabel} ساعت ${displayTime}${tag}${retryNote} | ${it.type} | ${stripSignature(it.text).slice(0, 40)}...`;
+    return `${i + 1}. 📅 ${dayLabel} ساعت ${displayTime}${tag}${retryNote}\n   📝 ${it.type} | ${stripSignature(it.text).slice(0, 45)}...`;
   });
-  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت: /reschedule شماره 7:30 PM\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
+  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت: /reschedule شماره 19:30 یا 7:30 PM\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
 }
 
 async function processScheduledPosts(env) {
@@ -1468,8 +1469,6 @@ async function processScheduledPosts(env) {
 
   for (let i = 0; i < due.length; i++) {
     const item = due[i];
-    const tParts = getTehranTimeParts(new Date(item.targetTs));
-    const displayTime = format12HourTime(tParts.hour, tParts.minute);
     let res = { ok: false, description: "خطای ناشناخته" };
     const rm = item.withBtn ? cfg.CHANNEL_BUTTON : undefined;
     const safeCaption = (item.text || "").slice(0, 1020);
@@ -1496,7 +1495,7 @@ async function processScheduledPosts(env) {
       await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
-        text: `⏰ پست زمان‌بندی‌شده ساعت ${displayTime} با موفقیت در کانال منتشر شد!`,
+        text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr} با موفقیت در کانال منتشر شد!`,
       });
     } else {
       failed += 1;
@@ -1506,12 +1505,12 @@ async function processScheduledPosts(env) {
         retryQueue.push({ ...item, retries: nextRetry, targetTs: Date.now() + 2 * 60 * 1000 });
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `⚠️ ارسال پست زمان‌بندی‌شده ساعت ${displayTime} ناموفق بود (تلاش ${nextRetry} از ۳).\nعلت: ${errMsg}\nدر اجرای بعدی کرون دوباره تلاش می‌شود.`,
+          text: `⚠️ ارسال پست زمان‌بندی‌شده ساعت ${item.timeStr} ناموفق بود (تلاش ${nextRetry} از ۳).\nعلت: ${errMsg}\nدر اجرای بعدی کرون دوباره تلاش می‌شود.`,
         });
       } else {
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `❌ پست زمان‌بندی‌شده ساعت ${displayTime} بعد از ۳ تلاش ارسال نشد و از صف حذف شد.\nعلت: ${errMsg}\nپیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
+          text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۳ تلاش ارسال نشد و از صف حذف شد.\nعلت: ${errMsg}\nپیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
         });
       }
     }
@@ -1578,7 +1577,7 @@ ${postsBlock}`;
     if (res.ok) {
       await addDailyArchive(env, cfg, res.result?.message_id, summary);
       await publishToBale(cfg, { text: finalPost });
-      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: "🌙 جمع‌بندی شبانه ساعت 10:00 PM خودکار در کانال منتشر شد." });
+      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: "🌙 جمع‌بندی شبانه ساعت ۲۲ خودکار در کانال منتشر شد." });
     }
   } else {
     await tg(cfg, "sendMessage", {
@@ -1590,7 +1589,7 @@ ${postsBlock}`;
   }
 }
 
-// --- رصد خودکار هواشناسی (۷ صبح)، جمع‌بندی (۱۰ شب)، بایگانی (۱۱ شب) و آلودگی هوا ---
+// --- رصد خودکار هواشناسی (۷ صبح)، جمع‌بندی (۲۲)، بایگانی (۲۳) و آلودگی هوا ---
 async function runAutoWeatherAndAqi(env) {
   if (!env.BOT_KV) return;
   const cfg = getConfig(env);
@@ -1813,20 +1812,20 @@ async function sendStatusReport(env, cfg, chatId) {
   const autoDelList = await getAutoDeletes(env);
   const memberCount = await getChannelMemberCount(cfg);
   const baleReady = !!(cfg.BALE_TOKEN && cfg.BALE_CHANNEL_ID);
-  const { hour, minute } = getTehranTimeParts();
+  const nowParts = getTehranTimeParts();
 
   await tg(cfg, "sendMessage", {
     chat_id: chatId,
     text: [
       "🛠 وضعیت ربات روی Cloudflare Workers",
       `📅 ${getPersianDateContext()}`,
-      `🕒 ساعت فعلی ایران: ${format12HourTime(hour, minute)}`,
+      `🕒 ساعت فعلی تهران: ${formatDualTime(nowParts.hour, nowParts.minute)}`,
       `👥 اعضای فعلی کانال: ${typeof memberCount === "number" ? memberCount.toLocaleString("en-US") : "نامشخص"}`,
       `🤖 مدل فعال: ${AVAILABLE_MODELS[modelKey].id}`,
       `🛡 سپر امنیتی: فعال ✅`,
       `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
       `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
-      `🤫 ساعات بی‌خبری (01:00 AM تا 05:30 AM): ${isQuietHours() ? "در حال استراحت" : "فعال"}`,
+      `🤫 ساعات بی‌خبری (۱ تا ۵:۳۰): ${isQuietHours() ? "در حال استراحت" : "فعال"}`,
       `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل ✅" : "تنظیم نشده"}`,
       `🔄 انتشار هم‌زمان بله: ${baleReady ? `متصل (${cfg.BALE_CHANNEL_ID}) ✅` : "تنظیم نشده"}`,
       `📡 پایش هوشمند: ${sourceChannels.length} کانال | 🌐 RSS: ${RSS_FEEDS.length}`,
@@ -2018,7 +2017,7 @@ async function handleUpdate(env, update, baseUrl) {
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
         const list = await getScheduledPosts(env);
         if (list.length === 0) {
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست.\n(برای زمان‌بندی روی پست ریپلای کن و بنویس: /schedule 7:30 AM)" });
+          await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست.\n(روی پست ریپلای کن و بنویس: /schedule 19:30 یا /schedule 7:30 PM)" });
           return;
         }
         await tg(cfg, "sendMessage", { chat_id: chatId, text: formatSchedulesListText(list) });
@@ -2180,12 +2179,14 @@ async function handleUpdate(env, update, baseUrl) {
         const list = await getScheduledPosts(env);
         let targetTs;
         let timeStr;
+        let tag = "";
         if (action === "pubpeak") {
           const { hour: nowH, minute: nowM } = getTehranTimeParts();
           let diffMins = 20 * 60 + 30 - (nowH * 60 + nowM);
           if (diffMins <= 0) diffMins += 24 * 60;
           targetTs = Date.now() + diffMins * 60 * 1000;
-          timeStr = "08:30 PM (اوج بازدید)";
+          timeStr = formatDualTime(20, 30);
+          tag = "(اوج بازدید)";
         } else {
           const now = Date.now();
           const nearWindow = now + 30 * 60 * 1000;
@@ -2194,12 +2195,14 @@ async function handleUpdate(env, update, baseUrl) {
             .reduce((max, it) => Math.max(max, Number(it.targetTs) || 0), now);
           targetTs = lastNearTs + 3 * 60 * 1000;
           const tParts = getTehranTimeParts(new Date(targetTs));
-          timeStr = `${format12HourTime(tParts.hour, tParts.minute)} (ضداسپم)`;
+          timeStr = formatDualTime(tParts.hour, tParts.minute);
+          tag = "(ضداسپم)";
         }
         list.push({
           id: Date.now(),
           targetTs,
           timeStr,
+          tag,
           type: photoFileId ? "photo" : videoFileId ? "video" : "text",
           fileId: photoFileId || videoFileId || null,
           text: postText,
@@ -2211,7 +2214,7 @@ async function handleUpdate(env, update, baseUrl) {
         await tg(cfg, "editMessageReplyMarkup", {
           chat_id: chatId,
           message_id: messageId,
-          reply_markup: { inline_keyboard: [[{ text: `⏰ زمان‌بندی شد برای ${dayLabel} ${timeStr}`, callback_data: "noop" }]] },
+          reply_markup: { inline_keyboard: [[{ text: `⏰ ${dayLabel} ${timeStr} ${tag}`, callback_data: "noop" }]] },
         });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: `✅ در صف ${dayLabel} ${timeStr} قرار گرفت!` });
         return;
@@ -2255,4 +2258,691 @@ async function handleUpdate(env, update, baseUrl) {
         });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ منتشر شد!" });
       } else {
-        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: 
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: `⚠️ خطا در ارسال: ${res?.description || "نامشخص"}` });
+      }
+      return;
+    }
+
+    if (data === "mgen" || data === "hgen") {
+      const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر گرافیکی..." });
+      const kind = data === "mgen" ? "matrix" : "hava";
+      const posterPageUrl = `${baseUrl}?grid=1&kind=${kind}&t=${utf8ToBase64Url(bodyText.slice(0, 1200))}`;
+      stats.postersCount += 1;
+      const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
+      if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
+      return;
+    }
+    if (data === "watermark") {
+      if (!cb.message.photo?.length) return;
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "💧 در حال افزودن واترمارک..." });
+      try {
+        const bestPhoto = cb.message.photo[cb.message.photo.length - 1];
+        const fileInfo = await tg(cfg, "getFile", { file_id: bestPhoto.file_id });
+        if (!fileInfo.ok || !fileInfo.result?.file_path) throw new Error("خطا در دریافت عکس");
+        const wmUrl = `${baseUrl}?wm=1&fp=${encodeURIComponent(fileInfo.result.file_path)}`;
+        const caption = cb.message.caption || SIGNATURE;
+        const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, wmUrl, caption, buildKeyboard({ withBtn: true, isPhoto: true }));
+        if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر واترمارک شلوغ است، دوباره بزن." });
+      } catch (err) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در واترمارک: ${err.message}` });
+      }
+      return;
+    }
+    if (data.startsWith("pgen:")) {
+      const [, theme = "glass", cat = "etela"] = data.split(":");
+      const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر..." });
+      const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${utf8ToBase64Url(bodyText.slice(0, 1000))}`;
+      stats.postersCount += 1;
+      const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
+      if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
+      return;
+    }
+    if (data.startsWith("ocr:")) {
+      const [, bStr] = data.split(":");
+      if (!cb.message.photo?.length) return;
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "📸 در حال خواندن متن عکس..." });
+      try {
+        stats.ocrCount += 1;
+        const { base64Image, mimeType } = await downloadTelegramPhotoBase64(cfg, cb.message.photo);
+        const extracted = cleanText(
+          await callGemini(
+            env,
+            [
+              { text: `${getPersianDateContext()}\nفقط تیتر اصلی و پیام کلیدی این تصویر را برای کانال «تعطیلی مدارس شیراز و فارس» کوتاه و رسمی بنویس. هرگونه آیدی، لینک، واترمارک یا نام کانال‌های دیگر را کاملاً حذف کن. بدون ** و بدون امضا.` },
+              { inlineData: { mimeType, data: base64Image } },
+            ],
+            0.2
+          )
+        );
+        await tg(cfg, "editMessageCaption", {
+          chat_id: chatId,
+          message_id: messageId,
+          caption: formatWithSignature(extracted, 1020),
+          reply_markup: buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: true }),
+        });
+      } catch (err) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در OCR: ${err.message}` });
+      }
+      return;
+    }
+    if (data.startsWith("verify:")) {
+      const isCaption = !cb.message.text && typeof cb.message.caption === "string";
+      const bodyText = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔍 در حال راستی‌آزمایی خبر..." });
+      try {
+        const verifyPrompt = `${getPersianDateContext()}\nتو کارشناس راستی‌آزمایی اخبار تعطیلی مدارس هستی. متن زیر را بررسی کن و در حداکثر ۴ خط خیلی کوتاه و شفاف به ادمین گزارش بده:\n1. وضعیت اعتبار: (🟢 رسمی / 🟡 نیازمند بررسی / 🔴 مشکوک به شایعه)\n2. دلیل کوتاه\n3. پیشنهاد به ادمین. بدون ** بنویس.\n\nمتن خبر:\n${bodyText}`;
+        const report = await callGemini(env, [{ text: verifyPrompt }], 0.15);
+        await tg(cfg, "sendMessage", { chat_id: chatId, reply_to_message_id: messageId, text: `🔍 نتیجه راستی‌آزمایی:\n\n${report.replace(/\*\*/g, "")}` });
+      } catch (err) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در راستی‌آزمایی: ${err.message}` });
+      }
+      return;
+    }
+    if (data.startsWith("cleanai:") || data.startsWith("ai:") || data.startsWith("sum:") || data.startsWith("split:")) {
+      const [mode, bStr, pStr] = data.split(":");
+      const isCaption = !cb.message.text && typeof cb.message.caption === "string";
+      const rawBody = stripSignature(isCaption ? cb.message.caption : cb.message.text || "");
+      const bodyText = cleanText(rawBody);
+      await tg(cfg, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: mode === "cleanai" ? "🧹 در حال پاک‌سازی هوشمند..." : "✨ در حال پردازش AI...",
+      });
+
+      const isEmergency = await getEmergencyMode(env);
+      const history = await getClosureHistory(env);
+      const historyBlock =
+        history.length > 0
+          ? `\nآخرین تصمیم‌های منتشرشده قبلی در کانال:\n${history.slice(0, 3).map((h, i) => `${i + 1}. ${h.text}`).join("\n")}\n`
+          : "";
+
+      const antiSpamRules = `قوانین مهم:\n- هرگونه نام کانال، پیج یا رسانه غیررسمی دیگر، آیدی (@...)، لینک، اسم پیام‌رسان‌ها، هشتگ و جملات تبلیغاتی را کاملاً حذف کن.\n- نام نهادهای رسمی را حفظ کن.\n- بدون ** و بدون امضا.`;
+
+      const prompts = {
+        cleanai: `فقط لینک‌ها، آیدی‌ها، هشتگ‌ها، اسم کانال‌های دیگر و جملات تبلیغاتی را از متن زیر حذف کن. متن اصلی خبر را تغییر نده. بدون ** و بدون امضا.\n\nمتن ورودی:\n${rawBody}`,
+        ai: `${getPersianDateContext()}\nتو سردبیر کانال «تعطیلی مدارس شیراز و فارس» هستی. ${isEmergency ? "حالت اضطراری فعال است." : ""} متن زیر را رسمی و خوانا بازنویسی کن (خط اول تیتر، سپس یک خط خالی و جزئیات با ▪️).\n${historyBlock}\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
+        sum: `${getPersianDateContext()}\nمتن زیر را با یک تیتر کوتاه در خط اول و حداکثر ۳ خط کلیدی با ▪️ خلاصه کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
+        split: `${getPersianDateContext()}\nمتن زیر را با یک تیتر کوتاه در خط اول و تفکیک دقیق مقاطع تحصیلی و شهرها با ▪️ مرتب کن.\n${antiSpamRules}\n\nمتن ورودی:\n${bodyText}`,
+      };
+      try {
+        stats.aiRewrites += 1;
+        const out = cleanText(await callGemini(env, [{ text: prompts[mode] }], mode === "cleanai" ? 0.05 : 0.25));
+        const useStyledHtml = mode !== "cleanai";
+        const finalOut = useStyledHtml
+          ? formatStyledNewsHtml(out, isCaption ? 1020 : 4090)
+          : formatWithSignature(out, isCaption ? 1020 : 4090);
+        const kb = buildKeyboard({ withBtn: bStr === "1", isRewritten: true, isPhoto: pStr === "1" });
+        const extra = useStyledHtml ? { parse_mode: "HTML" } : {};
+        if (isCaption) {
+          await tg(cfg, "editMessageCaption", { chat_id: chatId, message_id: messageId, caption: finalOut, reply_markup: kb, ...extra });
+        } else {
+          await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: finalOut, disable_web_page_preview: true, reply_markup: kb, ...extra });
+        }
+      } catch (err) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا: ${err.message}` });
+      }
+      return;
+    }
+    if (data.startsWith("tog:")) {
+      const [, newB, r, p] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildKeyboard({ withBtn: newB === "1", isRewritten: r === "1", isPhoto: p === "1" }),
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+    if (data.startsWith("tpl:")) {
+      const tplText = TEMPLATES[data.split(":")[1]];
+      if (tplText) {
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: formatWithSignature(tplText, 4090), reply_markup: buildKeyboard({ withBtn: true }) });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ قالب آماده شد" });
+      }
+      return;
+    }
+    if (data.startsWith("setmodel:")) {
+      const key = data.split(":")[1];
+      if (AVAILABLE_MODELS[key]) {
+        await setActiveModelKey(env, key);
+        await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: `✅ مدل تغییر کرد به: ${AVAILABLE_MODELS[key].label}` });
+      }
+      return;
+    }
+    return;
+  }
+
+  const msg = update.message;
+  if (!msg) return;
+
+  const senderId = String(msg.from?.id || msg.chat.id || "");
+  if (senderId !== cfg.ADMIN_ID || String(msg.chat.id) !== cfg.ADMIN_ID) {
+    const contentPreview = msg.text || msg.caption || (msg.photo ? "[ارسال عکس]" : msg.video ? "[ارسال ویدیو]" : "[رسانه/فایل]");
+    await handleUnauthorizedAccess(env, cfg, msg.from || msg.chat, contentPreview);
+    return;
+  }
+
+  const chatId = msg.chat.id;
+  const textCmd = (msg.text || "").trim();
+  const normalizedCmd = toEnglishDigits(textCmd);
+
+  if (textCmd === "/panel" || textCmd === "/start") {
+    const panel = await buildAdminPanel(env);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+    return;
+  }
+
+  if (textCmd === "/backup") {
+    await sendBackupDocument(env, cfg, chatId);
+    return;
+  }
+
+  if (textCmd === "/archive") {
+    await sendDailyArchiveReport(env, cfg, chatId);
+    return;
+  }
+
+  if (textCmd.startsWith("/trust ")) {
+    const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    if (!ch) return;
+    const list = await getTrustedChannels(env);
+    if (!list.some((c) => c.toLowerCase() === ch.toLowerCase())) {
+      list.push(ch);
+      await saveTrustedChannels(env, list);
+    }
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `🛡 کانال @${ch} به لیست «منابع معتبر» اضافه شد.` });
+    return;
+  }
+
+  if (textCmd.startsWith("/untrust ")) {
+    const ch = textCmd.slice(9).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    const list = (await getTrustedChannels(env)).filter((c) => c.toLowerCase() !== ch.toLowerCase());
+    await saveTrustedChannels(env, list);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `🗑 کانال @${ch} از لیست منابع معتبر حذف شد.` });
+    return;
+  }
+
+  if (textCmd === "/trusted") {
+    const list = await getTrustedChannels(env);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: list.length ? `🛡 کانال‌های معتبر:\n${list.map((c, i) => `${i + 1}. @${c}`).join("\n")}` : "🛡 لیست کانال‌های معتبر خالی است.",
+    });
+    return;
+  }
+
+  if (textCmd.startsWith("/addch ")) {
+    const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    if (!ch) return;
+    const list = await getSourceChannels(env, cfg);
+    if (!list.includes(ch)) {
+      list.push(ch);
+      await saveSourceChannels(env, list);
+    }
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `📡 کانال @${ch} به لیست پایش اضافه شد.` });
+    return;
+  }
+
+  if (textCmd.startsWith("/delch ")) {
+    const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
+    const list = (await getSourceChannels(env, cfg)).filter((c) => c.toLowerCase() !== ch.toLowerCase());
+    await saveSourceChannels(env, list);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `🗑 کانال @${ch} حذف شد.` });
+    return;
+  }
+
+  if (textCmd === "/channels") {
+    const list = await getSourceChannels(env, cfg);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `📡 کانال‌های تحت پایش:\n${list.map((c, i) => `${i + 1}. @${c}`).join("\n")}\n\n🌐 خبرگزاری‌های RSS:\n${RSS_FEEDS.map((f) => `▪️ ${f.name}`).join("\n")}`,
+    });
+    return;
+  }
+
+  if (normalizedCmd === "/merge" || normalizedCmd.startsWith("/merge ")) {
+    const countArg = Number(normalizedCmd.split(/\s+/)[1]) || 5;
+    const buf = await getMergeBuffer(env);
+    if (buf.length < 2) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ حداقل ۲ خبر متنی پشت‌سرهم به ربات بفرست، بعد /merge رو بزن." });
+      return;
+    }
+    const items = buf.slice(-Math.min(countArg, 6));
+    const wait = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🧩 در حال ادغام ${items.length} خبر اخیر...` });
+    try {
+      const mergePrompt = `${getPersianDateContext()}\nتو سردبیر کانال «تعطیلی مدارس شیراز و فارس» هستی. این ${items.length} خبر را ادغام کن و یک اطلاعیه جامع و مرتب با ▪️ بنویس. بدون ** و بدون امضا.\n\n${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
+      const merged = cleanText(await callGemini(env, [{ text: mergePrompt }], 0.2));
+      await clearMergeBuffer(env);
+      if (wait?.result?.message_id) {
+        await tg(cfg, "editMessageText", {
+          chat_id: chatId,
+          message_id: wait.result.message_id,
+          text: formatStyledNewsHtml(merged, 4090),
+          parse_mode: "HTML",
+          reply_markup: buildKeyboard({ withBtn: true, isRewritten: true }),
+        });
+      }
+    } catch (err) {
+      if (wait?.result?.message_id) {
+        await tg(cfg, "editMessageText", { chat_id: chatId, message_id: wait.result.message_id, text: `⚠️ خطا در ادغام: ${err.message}` });
+      }
+    }
+    return;
+  }
+
+  if (textCmd === "/emergency") {
+    const nextState = !(await getEmergencyMode(env));
+    await setEmergencyMode(env, nextState);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: nextState ? "🚨 حالت اضطراری روشن شد!" : "✅ حالت اضطراری خاموش شد." });
+    return;
+  }
+
+  if (textCmd === "/matrix") {
+    const wait = await tg(cfg, "sendMessage", { chat_id: chatId, text: "📅 در حال ساخت جدول وضعیت شهرهای استان فارس..." });
+    try {
+      const html = await generateCityMatrix(env);
+      if (wait?.result?.message_id) {
+        await tg(cfg, "editMessageText", {
+          chat_id: chatId,
+          message_id: wait.result.message_id,
+          text: html,
+          parse_mode: "HTML",
+          reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل جدول به پوستر گرافیکی", callback_data: "mgen" } }),
+        });
+      }
+    } catch (err) {
+      if (wait?.result?.message_id) {
+        await tg(cfg, "editMessageText", { chat_id: chatId, message_id: wait.result.message_id, text: `⚠️ خطا: ${err.message}` });
+      }
+    }
+    return;
+  }
+
+  if (textCmd.startsWith("/watch ")) {
+    const kw = textCmd.slice(7).trim();
+    if (!kw) return;
+    const list = await getWatchKeywords(env);
+    if (!list.includes(kw)) {
+      list.push(kw);
+      await saveWatchKeywords(env, list);
+    }
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `🔔 کلمه کلیدی «${kw}» اضافه شد.` });
+    return;
+  }
+
+  if (textCmd.startsWith("/unwatch ")) {
+    const kw = textCmd.slice(9).trim();
+    const list = (await getWatchKeywords(env)).filter((item) => item !== kw);
+    await saveWatchKeywords(env, list);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: `🗑 کلمه «${kw}» حذف شد.` });
+    return;
+  }
+
+  if (textCmd === "/watchlist") {
+    const list = await getWatchKeywords(env);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: list.length ? `🔔 کلمات کلیدی:\n${list.map((k, i) => `${i + 1}. ${k}`).join("\n")}` : "📭 کلمه کلیدی ثبت نشده." });
+    return;
+  }
+
+  if (textCmd === "/sleep") {
+    const nextState = !(await getSleepMode(env));
+    await setSleepMode(env, nextState);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: nextState ? "🌙 حالت خواب روشن شد!" : "☀️ حالت خواب خاموش شد." });
+    return;
+  }
+
+  if (textCmd === "/check") {
+    const sourceChannels = await getSourceChannels(env, cfg);
+    const waitMsg = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🔎 در حال پایش ${sourceChannels.length} کانال و ${RSS_FEEDS.length} خبرگزاری...` });
+    const res = await runAutoMonitor(env, { forceAutoPublish: false, windowMinutes: 30, manual: true });
+    if (waitMsg?.result?.message_id) {
+      await tg(cfg, "editMessageText", {
+        chat_id: chatId,
+        message_id: waitMsg.result.message_id,
+        text: `✅ پایش انجام شد.\n📡 کانال‌ها: ${res.channels} | 🌐 RSS: ${res.rssCount}\n📄 بررسی‌شده: ${res.checkedCount}\n🚨 مرتبط: ${res.foundCount}`,
+      });
+    }
+    return;
+  }
+
+  if (textCmd === "/night") {
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: "🌙 در حال آماده‌سازی جمع‌بندی شبانه..." });
+    await runNightlySummary(env, { manual: true });
+    return;
+  }
+
+  // --- تغییر ساعت پست زمان‌بندی‌شده (۲۴ ساعته و ۱۲ ساعته AM/PM) ---
+  if (normalizedCmd.startsWith("/reschedule")) {
+    const m = normalizedCmd.match(/^\/reschedule\s+(\d+)\s+(.+)$/i);
+    const list = await getScheduledPosts(env);
+    if (!m) {
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: "⏰ راهنمای تغییر ساعت:\n/reschedule شماره ساعت\nمثال ۲۴ساعته: /reschedule 1 19:30\nمثال ۱۲ساعته: /reschedule 1 7:30 PM",
+      });
+      return;
+    }
+    const idx = Number(m[1]);
+    const parsed = parseUserTime(m[2]);
+    if (idx < 1 || idx > list.length || !parsed) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ شماره پست یا ساعت واردشده معتبر نیست." });
+      return;
+    }
+    const { hour: targetH, minute: targetM } = parsed;
+    const { hour: nowH, minute: nowM } = getTehranTimeParts();
+    let diffMins = targetH * 60 + targetM - (nowH * 60 + nowM);
+    if (diffMins <= 0) diffMins += 24 * 60;
+    const timeStr = formatDualTime(targetH, targetM);
+    const newTargetTs = Date.now() + diffMins * 60 * 1000;
+
+    list[idx - 1].targetTs = newTargetTs;
+    list[idx - 1].timeStr = timeStr;
+    list[idx - 1].tag = "";
+    list[idx - 1].retries = 0;
+    await saveScheduledPosts(env, list);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `✅ ساعت پست شماره ${idx} با موفقیت به ${getScheduleDayLabel(newTargetTs)} ساعت ${timeStr} تغییر کرد!`,
+    });
+    return;
+  }
+
+  if (normalizedCmd.startsWith("/unschedule")) {
+    const idx = Number(normalizedCmd.split(/\s+/)[1]);
+    const list = await getScheduledPosts(env);
+    if (!idx || idx < 1 || idx > list.length) {
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: list.length ? `⚠️ شماره معتبر وارد کن (بین ۱ تا ${list.length}).\nمثال: /unschedule 1` : "📭 صف زمان‌بندی خالی است.",
+      });
+      return;
+    }
+    const removed = list.splice(idx - 1, 1)[0];
+    await saveScheduledPosts(env, list);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `🗑 پست شماره ${idx} (ساعت ${removed.timeStr}) از صف زمان‌بندی حذف شد.\nباقیمانده در صف: ${list.length}`,
+    });
+    return;
+  }
+
+  // --- زمان‌بندی جدید (۲۴ ساعته و ۱۲ ساعته AM/PM) ---
+  if (normalizedCmd.startsWith("/schedule")) {
+    if (!env.BOT_KV) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ برای زمان‌بندی باید BOT_KV متصل باشد." });
+      return;
+    }
+    const match = normalizedCmd.match(/^\/schedule\s+(.+)$/i);
+    if (!match || !msg.reply_to_message) {
+      await tg(cfg, "sendMessage", {
+        chat_id: chatId,
+        text: "⏰ راهنمای زمان‌بندی:\nروی متن، عکس یا ویدیو ریپلای کن و بنویس:\n/schedule 19:30 یا /schedule 7:30 PM",
+      });
+      return;
+    }
+    const parsed = parseUserTime(match[1]);
+    if (!parsed) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ ساعت واردشده معتبر نیست." });
+      return;
+    }
+    const { hour: targetH, minute: targetM } = parsed;
+    const { hour: nowH, minute: nowM } = getTehranTimeParts();
+    let diffMins = targetH * 60 + targetM - (nowH * 60 + nowM);
+    if (diffMins <= 0) diffMins += 24 * 60;
+    const targetTs = Date.now() + diffMins * 60 * 1000;
+    const timeStr = formatDualTime(targetH, targetM);
+
+    const rep = msg.reply_to_message;
+    const repRaw = rep.text || rep.caption || "";
+    const repText = repRaw.includes(SIGNATURE) ? repRaw : formatWithSignature(cleanText(repRaw), rep.photo || rep.video ? 1020 : 4090);
+
+    const list = await getScheduledPosts(env);
+    list.push({
+      id: Date.now(),
+      targetTs,
+      timeStr,
+      tag: "",
+      type: rep.photo ? "photo" : rep.video ? "video" : "text",
+      fileId: rep.photo ? rep.photo[rep.photo.length - 1].file_id : rep.video ? rep.video.file_id : null,
+      text: repText,
+      withBtn: true,
+      retries: 0,
+    });
+    await saveScheduledPosts(env, list);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `✅ پست برای ${getScheduleDayLabel(targetTs)} ساعت ${timeStr} زمان‌بندی شد!\nتعداد در صف: ${list.length}`,
+    });
+    return;
+  }
+
+  if (textCmd === "/schedules") {
+    const list = await getScheduledPosts(env);
+    if (list.length === 0) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست." });
+      return;
+    }
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: formatSchedulesListText(list) });
+    return;
+  }
+
+  if (textCmd === "/clear_schedules") {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "⚠️ مطمئنی می‌خواهی کل صف پست‌های زمان‌بندی‌شده را پاک کنی؟",
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🗑 بله، همه را پاک کن", callback_data: "confirm_clear_sched" },
+            { text: "❌ انصراف", callback_data: "cancel" },
+          ],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (textCmd === "/status") {
+    await sendStatusReport(env, cfg, chatId);
+    return;
+  }
+
+  if (textCmd === "/hava") {
+    const w = await getFarsWeatherReport();
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: formatExpandableHtml(w.title, w.lines),
+      parse_mode: "HTML",
+      reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل هواشناسی به پوستر گرافیکی", callback_data: "hgen" } }),
+    });
+    return;
+  }
+
+  if (textCmd === "/aqi") {
+    const a = await getFarsAqiReport();
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: formatExpandableHtml(a.title, a.lines), parse_mode: "HTML", reply_markup: buildKeyboard({ withBtn: true }) });
+    return;
+  }
+
+  if (textCmd === "/template") {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "📝 قالب آماده را انتخاب کن:",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "📌 هنوز اطلاعیه‌ای صادر نشده", callback_data: "tpl:1" }],
+          [{ text: "🛡 تکذیب شایعه تعطیلی", callback_data: "tpl:2" }],
+          [{ text: "✅ فردا همه مدارس حضوری است", callback_data: "tpl:3" }],
+          [{ text: "⏳ جلسه در حال برگزاری است", callback_data: "tpl:4" }],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (textCmd === "/model") {
+    const cur = await getActiveModelKey(env);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `🤖 مدل فعلی: ${AVAILABLE_MODELS[cur].label}`,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: AVAILABLE_MODELS.lite.label, callback_data: "setmodel:lite" }],
+          [{ text: AVAILABLE_MODELS.flash.label, callback_data: "setmodel:flash" }],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (textCmd === "/chat") {
+    const nextChat = !(await getAiChatMode(env));
+    await setAiChatMode(env, nextChat);
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: nextChat ? "💬 چت آزاد AI روشن شد." : "📢 برگشت به حالت مدیریت کانال." });
+    return;
+  }
+
+  const aiChatMode = await getAiChatMode(env);
+
+  if (msg.reply_to_message && textCmd && !textCmd.startsWith("/") && !aiChatMode) {
+    const repliedText = msg.reply_to_message.text || msg.reply_to_message.caption || "";
+    const repliedId = msg.reply_to_message.message_id;
+    if (msg.reply_to_message.from?.is_bot && repliedText.includes(SIGNATURE)) {
+      const isCapReply = !msg.reply_to_message.text && typeof msg.reply_to_message.caption === "string";
+      const edited = formatWithSignature(cleanText(textCmd), isCapReply ? 1020 : 4090);
+      let pubInfo = publishedChannelMsgMap.get(repliedId);
+      if (!pubInfo) {
+        const btnData = msg.reply_to_message.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data || "";
+        const m = btnData.match(/^pubinfo:(\d+):([01])$/);
+        if (m) pubInfo = { channelMsgId: Number(m[1]), isCaption: m[2] === "1" };
+      }
+      if (pubInfo) {
+        const res = await tg(cfg, pubInfo.isCaption ? "editMessageCaption" : "editMessageText", {
+          chat_id: cfg.CHANNEL_ID,
+          message_id: pubInfo.channelMsgId,
+          [pubInfo.isCaption ? "caption" : "text"]: edited,
+        });
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: res.ok ? "🔄 پست کانال ویرایش شد!" : `⚠️ خطا در ویرایش پست کانال: ${res?.description || ""}` });
+      }
+      return;
+    }
+  }
+
+  if (aiChatMode && textCmd && !textCmd.startsWith("/")) {
+    try {
+      const reply = await callGemini(env, [{ text: `${getPersianDateContext()}\n${textCmd}` }], 0.6);
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: reply.slice(0, 4090) });
+    } catch (err) {
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطای AI: ${err.message}` });
+    }
+    return;
+  }
+
+  const rawText = msg.text || msg.caption || "";
+  const cleaned = cleanText(rawText, msg.entities || msg.caption_entities || []);
+  if (cleaned) await pushMergeBuffer(env, cleaned);
+
+  if (msg.photo) {
+    await tg(cfg, "sendPhoto", { chat_id: chatId, photo: msg.photo[msg.photo.length - 1].file_id, caption: formatWithSignature(cleaned, 1020), reply_markup: buildKeyboard({ withBtn: true, isPhoto: true }) });
+  } else if (msg.video) {
+    await tg(cfg, "sendVideo", { chat_id: chatId, video: msg.video.file_id, caption: formatWithSignature(cleaned, 1020), reply_markup: buildKeyboard({ withBtn: true }) });
+  } else if (msg.text && !textCmd.startsWith("/")) {
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: formatWithSignature(cleaned, 4090), disable_web_page_preview: true, reply_markup: buildKeyboard({ withBtn: true }) });
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const cfg = getConfig(env);
+
+    if (request.method === "GET") {
+      if (url.searchParams.get("cron") === "1") {
+        if (cfg.WEBHOOK_SECRET) {
+          const reqSecret = url.searchParams.get("secret") || "";
+          if (!timingSafeEqual(reqSecret, cfg.WEBHOOK_SECRET)) {
+            return new Response("Forbidden", { status: 403 });
+          }
+        }
+        const schedRes = await processScheduledPosts(env).catch(() => ({ sent: 0, failed: 0 }));
+        const monitorRes = await runAutoMonitor(env, {
+          forceAutoPublish: url.searchParams.get("auto") === "1",
+          windowMinutes: 18,
+          manual: false,
+        }).catch(() => ({ checkedCount: 0, foundCount: 0 }));
+        await Promise.allSettled([
+          processAutoUnpins(env),
+          processAutoDeletes(env),
+          checkNewsWaveEnd(env),
+          runAutoWeatherAndAqi(env),
+        ]);
+        return new Response(JSON.stringify({ ok: true, scheduled: schedRes, monitor: monitorRes }), {
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+        });
+      }
+      if (url.searchParams.get("wm") === "1" && url.searchParams.get("fp")) {
+        const photoUrl = `https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${url.searchParams.get("fp")}`;
+        return new Response(renderWatermarkHtml(cfg.LOGO_URL, photoUrl), {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      }
+      if (url.searchParams.get("grid") === "1" && url.searchParams.get("t")) {
+        let decoded = "تعطیلی مدارس شیراز و فارس";
+        try { decoded = base64UrlToUtf8(url.searchParams.get("t")); } catch {}
+        const isHava = url.searchParams.get("kind") === "hava";
+        return new Response(
+          renderGridPosterHtml(
+            cfg.LOGO_URL,
+            isHava ? "🌤 هواشناسی فارس" : "📅 وضعیت شهرها",
+            decoded,
+            isHava ? "#38bdf8" : "#f43f5e"
+          ),
+          { headers: { "Content-Type": "text/html; charset=utf-8" } }
+        );
+      }
+      if (url.searchParams.get("poster") === "1" && url.searchParams.get("t")) {
+        let decoded = "تعطیلی مدارس شیراز و فارس";
+        try { decoded = base64UrlToUtf8(url.searchParams.get("t")); } catch {}
+        return new Response(renderPosterHtml(cfg.LOGO_URL, url.searchParams.get("theme") || "dark", decoded, url.searchParams.get("cat") || "etela"), {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      }
+      return new Response("OK");
+    }
+
+    if (request.method === "POST") {
+      if (cfg.WEBHOOK_SECRET) {
+        const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+        if (!timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
+          return new Response("Unauthorized", { status: 403 });
+        }
+      }
+
+      let update;
+      try {
+        update = await request.json();
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+
+      ctx.waitUntil(handleUpdate(env, update, `${url.origin}${url.pathname}`).catch(() => {}));
+      return new Response("OK");
+    }
+
+    return new Response("OK");
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      Promise.allSettled([
+        processScheduledPosts(env),
+        runAutoMonitor(env, { forceAutoPublish: false, windowMinutes: 18, manual: false }),
+        processAutoUnpins(env),
+        processAutoDeletes(env),
+        checkNewsWaveEnd(env),
+        runAutoWeatherAndAqi(env),
+      ])
+    );
+  },
+};

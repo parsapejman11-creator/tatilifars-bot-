@@ -1419,7 +1419,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   return { checkedCount, foundCount, channels: sourceChannels.length, rssCount: RSS_FEEDS.length };
 }
 
-// --- زمان‌بندی پست‌ها (Scheduler ضد خطا + نمایش هم‌زمان ۲۴ و ۱۲ ساعته) ---
+// --- زمان‌بندی پست‌ها (هوشمند + رفع باگ ثانیه‌ها + تلاش مجدد ۱۰ ثانیه‌ای + ۵ نوبت) ---
 async function getScheduledPosts(env) {
   if (!env.BOT_KV) return [];
   try {
@@ -1455,7 +1455,8 @@ async function processScheduledPosts(env) {
   const list = await getScheduledPosts(env);
   if (list.length === 0) return { sent: 0, failed: 0 };
 
-  const now = Date.now();
+  // رفع باگ ثانیه‌ها: تا ۵۹ ثانیه خطای ساعت را پوشش می‌دهد
+  const now = Date.now() + 59 * 1000;
   const due = list.filter((it) => Number(it.targetTs) <= now).sort((a, b) => a.targetTs - b.targetTs);
   const remaining = list.filter((it) => Number(it.targetTs) > now);
 
@@ -1467,20 +1468,29 @@ async function processScheduledPosts(env) {
   let failed = 0;
   const retryQueue = [];
 
-  for (let i = 0; i < due.length; i++) {
-    const item = due[i];
-    let res = { ok: false, description: "خطای ناشناخته" };
+  const sendItemOnce = async (item) => {
     const rm = item.withBtn ? cfg.CHANNEL_BUTTON : undefined;
     const safeCaption = (item.text || "").slice(0, 1020);
     const safeText = (item.text || "").slice(0, 4090);
+    if (item.type === "photo" && item.fileId) {
+      return tg(cfg, "sendPhoto", { chat_id: cfg.CHANNEL_ID, photo: item.fileId, caption: safeCaption, reply_markup: rm });
+    }
+    if (item.type === "video" && item.fileId) {
+      return tg(cfg, "sendVideo", { chat_id: cfg.CHANNEL_ID, video: item.fileId, caption: safeCaption, reply_markup: rm });
+    }
+    return tg(cfg, "sendMessage", { chat_id: cfg.CHANNEL_ID, text: safeText, disable_web_page_preview: true, reply_markup: rm });
+  };
+
+  for (let i = 0; i < due.length; i++) {
+    const item = due[i];
+    let res = { ok: false, description: "خطای ناشناخته" };
 
     try {
-      if (item.type === "photo" && item.fileId) {
-        res = await tg(cfg, "sendPhoto", { chat_id: cfg.CHANNEL_ID, photo: item.fileId, caption: safeCaption, reply_markup: rm });
-      } else if (item.type === "video" && item.fileId) {
-        res = await tg(cfg, "sendVideo", { chat_id: cfg.CHANNEL_ID, video: item.fileId, caption: safeCaption, reply_markup: rm });
-      } else {
-        res = await tg(cfg, "sendMessage", { chat_id: cfg.CHANNEL_ID, text: safeText, disable_web_page_preview: true, reply_markup: rm });
+      res = await sendItemOnce(item);
+      // اگر بار اول خطا داد، ۱۰ ثانیه صبر می‌کند و همان لحظه یک‌بار دیگر تلاش می‌کند
+      if (!res?.ok) {
+        await sleepMs(10000);
+        res = await sendItemOnce(item);
       }
     } catch (err) {
       res = { ok: false, description: err?.message || "خطای غیرمنتظره" };
@@ -1493,24 +1503,25 @@ async function processScheduledPosts(env) {
       await addDailyArchive(env, cfg, res.result?.message_id, item.text);
       await markPostAsHandled(env, null, item.text);
       await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
+      const retryBadge = item.retries ? ` (پس از ${item.retries} تلاش مجدد)` : "";
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
-        text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr} با موفقیت در کانال منتشر شد!`,
+        text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr}${retryBadge} با موفقیت در کانال منتشر شد!`,
       });
     } else {
       failed += 1;
       const nextRetry = (item.retries || 0) + 1;
       const errMsg = res?.description || "خطای نامشخص از تلگرام";
-      if (nextRetry < 3) {
-        retryQueue.push({ ...item, retries: nextRetry, targetTs: Date.now() + 2 * 60 * 1000 });
+      if (nextRetry < 5) {
+        retryQueue.push({ ...item, retries: nextRetry, targetTs: Date.now() });
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `⚠️ ارسال پست زمان‌بندی‌شده ساعت ${item.timeStr} ناموفق بود (تلاش ${nextRetry} از ۳).\nعلت: ${errMsg}\nدر اجرای بعدی کرون دوباره تلاش می‌شود.`,
+          text: `⏳ نتونستیم پست ساعت ${item.timeStr} رو تو این نوبت بفرستیم (تلاش ${nextRetry} از ۵).\n📌 علت: ${errMsg}\n🔄 تو نوبت بعدی دوباره چکش می‌کنیم و می‌فرستیمش!`,
         });
       } else {
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۳ تلاش ارسال نشد و از صف حذف شد.\nعلت: ${errMsg}\nپیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
+          text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۵ تلاش ارسال نشد و از صف حذف شد.\n📌 علت: ${errMsg}\n📝 پیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
         });
       }
     }

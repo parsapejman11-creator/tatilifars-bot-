@@ -59,7 +59,7 @@ const stats = {
   autoFound: 0,
 };
 
-// --- ابزارهای عمومی و تبدیل اعداد ---
+// --- ابزارهای عمومی، تبدیل اعداد و ساعت ۱۲/۲۴ ساعته ---
 function toEnglishDigits(str) {
   return String(str || "")
     .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
@@ -87,6 +87,14 @@ function parseUserTime(input) {
   }
 
   return { hour, minute };
+}
+
+function format12HourTime(hour24, minute) {
+  const h = Number(hour24) % 24;
+  const m = String(Number(minute)).padStart(2, "0");
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${m} ${period}`;
 }
 
 function sleepMs(ms) {
@@ -188,7 +196,7 @@ function getPersianDateContext() {
 function isQuietHours() {
   const { hour, minute } = getTehranTimeParts();
   const mins = hour * 60 + minute;
-  return mins >= 60 && mins < 330; // 01:00 تا 05:30 بامداد
+  return mins >= 60 && mins < 330; // 01:00 AM تا 05:30 AM
 }
 
 function arrayBufferToBase64(buffer) {
@@ -483,7 +491,7 @@ async function getDailyArchive(env, dateKey = getTehranTimeParts().dateKey) {
 async function addDailyArchive(env, cfg, channelMsgId, text) {
   if (!env.BOT_KV || !channelMsgId) return;
   const { dateKey, hour, minute } = getTehranTimeParts();
-  const timeStr = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  const timeStr = format12HourTime(hour, minute);
   const list = await getDailyArchive(env, dateKey);
   const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
   const link = ownUser && !/^-?\d+$/.test(ownUser) ? `https://t.me/${ownUser}/${channelMsgId}` : `#${channelMsgId}`;
@@ -1024,7 +1032,7 @@ function buildKeyboard({ withBtn = true, isRewritten = false, isPhoto = false, m
       { text: "⏳ موقت (حذف ۲۴ساعته)", callback_data: `ask:pubtemp:${b}:${r}:${p}` },
     ],
     [
-      { text: "🔥 اوج بازدید (۲۰:۳۰)", callback_data: `ask:pubpeak:${b}:${r}:${p}` },
+      { text: "🔥 اوج بازدید (08:30 PM)", callback_data: `ask:pubpeak:${b}:${r}:${p}` },
       { text: "⏱ تاخیر ۳دقیقه‌ای", callback_data: `ask:pubdelay:${b}:${r}:${p}` },
     ],
     [
@@ -1045,7 +1053,7 @@ function buildConfirmKeyboard(action, b, r, p) {
     pub1: "🔕 بله، بی‌صدا منتشر کن",
     pubpin: "📌 بله، منتشر و سنجاق کن (حذف خودکار ۱۲ساعته)",
     pubtemp: "⏳ بله، منتشر کن (حذف خودکار ۲۴ساعته)",
-    pubpeak: "🔥 بله، برای ساعت اوج (۲۰:۳۰) زمان‌بندی کن",
+    pubpeak: "🔥 بله، برای ساعت اوج (08:30 PM) زمان‌بندی کن",
     pubdelay: "⏱ بله، با تاخیر ۳ دقیقه‌ای از الان بفرست",
     pubboth: "📢 بله، در همه کانال‌ها بفرست",
   };
@@ -1410,7 +1418,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   return { checkedCount, foundCount, channels: sourceChannels.length, rssCount: RSS_FEEDS.length };
 }
 
-// --- زمان‌بندی پست‌ها (Scheduler ضد خطا + تلاش مجدد + گزارش دقیق) ---
+// --- زمان‌بندی پست‌ها (Scheduler ضد خطا + تلاش مجدد + نمایش ۱۲ ساعته AM/PM) ---
 async function getScheduledPosts(env) {
   if (!env.BOT_KV) return [];
   try {
@@ -1431,10 +1439,13 @@ async function saveScheduledPosts(env, list) {
 function formatSchedulesListText(list) {
   const lines = list.map((it, i) => {
     const dayLabel = getScheduleDayLabel(it.targetTs);
+    const tParts = getTehranTimeParts(new Date(it.targetTs));
+    const displayTime = format12HourTime(tParts.hour, tParts.minute);
+    const tag = it.timeStr && it.timeStr.includes("(") ? " " + it.timeStr.slice(it.timeStr.indexOf("(")) : "";
     const retryNote = it.retries ? ` (تلاش مجدد ${it.retries})` : "";
-    return `${i + 1}. 📅 ${dayLabel} ساعت ${it.timeStr}${retryNote} | ${it.type} | ${stripSignature(it.text).slice(0, 40)}...`;
+    return `${i + 1}. 📅 ${dayLabel} ساعت ${displayTime}${tag}${retryNote} | ${it.type} | ${stripSignature(it.text).slice(0, 40)}...`;
   });
-  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت: /reschedule شماره 08:00 یا 8:00 PM\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
+  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت: /reschedule شماره 7:30 PM\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
 }
 
 async function processScheduledPosts(env) {
@@ -1457,6 +1468,8 @@ async function processScheduledPosts(env) {
 
   for (let i = 0; i < due.length; i++) {
     const item = due[i];
+    const tParts = getTehranTimeParts(new Date(item.targetTs));
+    const displayTime = format12HourTime(tParts.hour, tParts.minute);
     let res = { ok: false, description: "خطای ناشناخته" };
     const rm = item.withBtn ? cfg.CHANNEL_BUTTON : undefined;
     const safeCaption = (item.text || "").slice(0, 1020);
@@ -1483,7 +1496,7 @@ async function processScheduledPosts(env) {
       await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
-        text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr} با موفقیت در کانال منتشر شد!`,
+        text: `⏰ پست زمان‌بندی‌شده ساعت ${displayTime} با موفقیت در کانال منتشر شد!`,
       });
     } else {
       failed += 1;
@@ -1493,12 +1506,12 @@ async function processScheduledPosts(env) {
         retryQueue.push({ ...item, retries: nextRetry, targetTs: Date.now() + 2 * 60 * 1000 });
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `⚠️ ارسال پست زمان‌بندی‌شده ساعت ${item.timeStr} ناموفق بود (تلاش ${nextRetry} از ۳).\nعلت: ${errMsg}\nدر اجرای بعدی کرون دوباره تلاش می‌شود.`,
+          text: `⚠️ ارسال پست زمان‌بندی‌شده ساعت ${displayTime} ناموفق بود (تلاش ${nextRetry} از ۳).\nعلت: ${errMsg}\nدر اجرای بعدی کرون دوباره تلاش می‌شود.`,
         });
       } else {
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۳ تلاش ارسال نشد و از صف حذف شد.\nعلت: ${errMsg}\nپیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
+          text: `❌ پست زمان‌بندی‌شده ساعت ${displayTime} بعد از ۳ تلاش ارسال نشد و از صف حذف شد.\nعلت: ${errMsg}\nپیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
         });
       }
     }
@@ -1565,7 +1578,7 @@ ${postsBlock}`;
     if (res.ok) {
       await addDailyArchive(env, cfg, res.result?.message_id, summary);
       await publishToBale(cfg, { text: finalPost });
-      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: "🌙 جمع‌بندی شبانه ساعت ۲۲ خودکار در کانال منتشر شد." });
+      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: "🌙 جمع‌بندی شبانه ساعت 10:00 PM خودکار در کانال منتشر شد." });
     }
   } else {
     await tg(cfg, "sendMessage", {
@@ -1577,7 +1590,7 @@ ${postsBlock}`;
   }
 }
 
-// --- رصد خودکار هواشناسی (۷ صبح)، جمع‌بندی (۲۲)، بایگانی (۲۳) و آلودگی هوا ---
+// --- رصد خودکار هواشناسی (۷ صبح)، جمع‌بندی (۱۰ شب)، بایگانی (۱۱ شب) و آلودگی هوا ---
 async function runAutoWeatherAndAqi(env) {
   if (!env.BOT_KV) return;
   const cfg = getConfig(env);
@@ -1800,18 +1813,20 @@ async function sendStatusReport(env, cfg, chatId) {
   const autoDelList = await getAutoDeletes(env);
   const memberCount = await getChannelMemberCount(cfg);
   const baleReady = !!(cfg.BALE_TOKEN && cfg.BALE_CHANNEL_ID);
+  const { hour, minute } = getTehranTimeParts();
 
   await tg(cfg, "sendMessage", {
     chat_id: chatId,
     text: [
       "🛠 وضعیت ربات روی Cloudflare Workers",
       `📅 ${getPersianDateContext()}`,
+      `🕒 ساعت فعلی ایران: ${format12HourTime(hour, minute)}`,
       `👥 اعضای فعلی کانال: ${typeof memberCount === "number" ? memberCount.toLocaleString("en-US") : "نامشخص"}`,
       `🤖 مدل فعال: ${AVAILABLE_MODELS[modelKey].id}`,
       `🛡 سپر امنیتی: فعال ✅`,
       `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
       `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
-      `🤫 ساعات بی‌خبری (۱ تا ۵:۳۰): ${isQuietHours() ? "در حال استراحت" : "فعال"}`,
+      `🤫 ساعات بی‌خبری (01:00 AM تا 05:30 AM): ${isQuietHours() ? "در حال استراحت" : "فعال"}`,
       `💾 حافظه دائمی KV: ${env.BOT_KV ? "متصل ✅" : "تنظیم نشده"}`,
       `🔄 انتشار هم‌زمان بله: ${baleReady ? `متصل (${cfg.BALE_CHANNEL_ID}) ✅` : "تنظیم نشده"}`,
       `📡 پایش هوشمند: ${sourceChannels.length} کانال | 🌐 RSS: ${RSS_FEEDS.length}`,
@@ -1996,3 +2011,248 @@ async function handleUpdate(env, update, baseUrl) {
               [{ text: "⏳ جلسه در حال برگزاری است", callback_data: "tpl:4" }],
             ],
           },
+        });
+        return;
+      }
+      if (act === "sched") {
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+        const list = await getScheduledPosts(env);
+        if (list.length === 0) {
+          await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست.\n(برای زمان‌بندی روی پست ریپلای کن و بنویس: /schedule 7:30 AM)" });
+          return;
+        }
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: formatSchedulesListText(list) });
+        return;
+      }
+      if (act === "model") {
+        const cur = await getActiveModelKey(env);
+        const next = cur === "lite" ? "flash" : "lite";
+        await setActiveModelKey(env, next);
+        const panel = await buildAdminPanel(env);
+        await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: `🤖 مدل تغییر کرد به ${AVAILABLE_MODELS[next].id}` });
+        return;
+      }
+      if (act === "night") {
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🌙 در حال ساخت جمع‌بندی شبانه..." });
+        await runNightlySummary(env, { manual: true });
+        return;
+      }
+      return;
+    }
+
+    if (data.startsWith("askdel:")) {
+      const [, chId, c] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🗑 بله، همین الان از کانال پاک کن", callback_data: `dodel:${chId}:${c}` }],
+            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}` }],
+          ],
+        },
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "مطمئنی از کانال پاک بشه؟" });
+      return;
+    }
+    if (data.startsWith("dodel:")) {
+      const [, chId] = data.split(":");
+      const res = await tg(cfg, "deleteMessage", { chat_id: cfg.CHANNEL_ID, message_id: Number(chId) });
+      if (res.ok) {
+        await tg(cfg, "editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: [[{ text: "🗑 این پست از کانال حذف شد", callback_data: "noop" }]] },
+        });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ از کانال حذف شد!" });
+      } else {
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚠️ حذف ناموفق بود." });
+      }
+      return;
+    }
+    if (data.startsWith("askfix:")) {
+      const [, chId, c] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "⚠️ بله، برچسب «اصلاحیه / تکذیب» بزن", callback_data: `dofix:${chId}:${c}` }],
+            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}` }],
+          ],
+        },
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "برچسب اصلاحیه اضافه می‌شه" });
+      return;
+    }
+    if (data.startsWith("dofix:")) {
+      const [, chId, c] = data.split(":");
+      const isCap = c === "1";
+      const orig = isCap ? cb.message.caption || "" : cb.message.text || "";
+      const prefix = "⚠️ [اصلاحیه / تکذیب شد]\n\n";
+      const updated = orig.startsWith("⚠️") ? orig : `${prefix}${orig}`.slice(0, isCap ? 1020 : 4090);
+      const res = await tg(cfg, isCap ? "editMessageCaption" : "editMessageText", {
+        chat_id: cfg.CHANNEL_ID,
+        message_id: Number(chId),
+        [isCap ? "caption" : "text"]: updated,
+      });
+      if (res.ok) {
+        await tg(cfg, "editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: buildPublishedKeyboard(chId, isCap, "⚠️ برچسب اصلاحیه زده شد (ریپلای = ویرایش)"),
+        });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ برچسب اصلاحیه ثبت شد!" });
+      }
+      return;
+    }
+    if (data.startsWith("backpub:")) {
+      const [, chId, c] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildPublishedKeyboard(chId, c === "1", "✅ منتشر شد (ریپلای = ویرایش)"),
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data === "noop" || data.startsWith("pubinfo:")) {
+      await tg(cfg, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: data.startsWith("pubinfo:") ? "برای ویرایش متن در کانال، روی همین پیام ریپلای کن." : undefined,
+      });
+      return;
+    }
+    if (data === "cancel") {
+      await tg(cfg, "deleteMessage", { chat_id: chatId, message_id: messageId });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "❌ لغو شد" });
+      return;
+    }
+    if (data === "confirm_clear_sched") {
+      await saveScheduledPosts(env, []);
+      await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: "🗑 صف پست‌های زمان‌بندی‌شده پاک شد." });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ پاک شد" });
+      return;
+    }
+    if (data.startsWith("menu:")) {
+      const [, targetMenu, b, r, p] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildKeyboard({ withBtn: b === "1", isRewritten: r === "1", isPhoto: p === "1", menu: targetMenu }),
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+    if (data.startsWith("ptheme:")) {
+      const [, theme, b, r, p] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildKeyboard({ withBtn: b === "1", isRewritten: r === "1", isPhoto: p === "1", menu: "pcat", theme }),
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "تیتر بالای پوستر رو انتخاب کن" });
+      return;
+    }
+    if (data.startsWith("ask:")) {
+      const [, action, b, r, p] = data.split(":");
+      await tg(cfg, "editMessageReplyMarkup", {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildConfirmKeyboard(action, b, r, p),
+      });
+      await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "مطمئنی؟ تایید رو بزن" });
+      return;
+    }
+    if (data.startsWith("do:")) {
+      const [, action, bStr] = data.split(":");
+      const postText = cb.message.text || cb.message.caption || "";
+      const photoFileId = cb.message.photo?.length ? cb.message.photo[cb.message.photo.length - 1].file_id : null;
+      const videoFileId = cb.message.video ? cb.message.video.file_id : null;
+
+      if (action === "pubpeak" || action === "pubdelay") {
+        if (!env.BOT_KV) {
+          await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚠️ BOT_KV متصل نیست!" });
+          return;
+        }
+        const list = await getScheduledPosts(env);
+        let targetTs;
+        let timeStr;
+        if (action === "pubpeak") {
+          const { hour: nowH, minute: nowM } = getTehranTimeParts();
+          let diffMins = 20 * 60 + 30 - (nowH * 60 + nowM);
+          if (diffMins <= 0) diffMins += 24 * 60;
+          targetTs = Date.now() + diffMins * 60 * 1000;
+          timeStr = "08:30 PM (اوج بازدید)";
+        } else {
+          const now = Date.now();
+          const nearWindow = now + 30 * 60 * 1000;
+          const lastNearTs = list
+            .filter((it) => Number(it.targetTs) > now && Number(it.targetTs) <= nearWindow)
+            .reduce((max, it) => Math.max(max, Number(it.targetTs) || 0), now);
+          targetTs = lastNearTs + 3 * 60 * 1000;
+          const tParts = getTehranTimeParts(new Date(targetTs));
+          timeStr = `${format12HourTime(tParts.hour, tParts.minute)} (ضداسپم)`;
+        }
+        list.push({
+          id: Date.now(),
+          targetTs,
+          timeStr,
+          type: photoFileId ? "photo" : videoFileId ? "video" : "text",
+          fileId: photoFileId || videoFileId || null,
+          text: postText,
+          withBtn: bStr === "1",
+          retries: 0,
+        });
+        await saveScheduledPosts(env, list);
+        const dayLabel = getScheduleDayLabel(targetTs);
+        await tg(cfg, "editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: [[{ text: `⏰ زمان‌بندی شد برای ${dayLabel} ${timeStr}`, callback_data: "noop" }]] },
+        });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: `✅ در صف ${dayLabel} ${timeStr} قرار گرفت!` });
+        return;
+      }
+
+      const rm = bStr === "1" ? cfg.CHANNEL_BUTTON : undefined;
+      const isCap = !cb.message.text && typeof cb.message.caption === "string";
+      const silent = action === "pub1";
+      const shouldPin = action === "pubpin";
+      const isTemp = action === "pubtemp";
+      const copyBody = { chat_id: cfg.CHANNEL_ID, from_chat_id: chatId, message_id: messageId, disable_notification: silent };
+      if (rm) copyBody.reply_markup = rm;
+      const res = await tg(cfg, "copyMessage", copyBody);
+      if (res.ok && res.result?.message_id) {
+        stats.published += 1;
+        const chId = res.result.message_id;
+        publishedChannelMsgMap.set(messageId, { channelMsgId: chId, isCaption: isCap });
+        if (shouldPin) {
+          await tg(cfg, "pinChatMessage", { chat_id: cfg.CHANNEL_ID, message_id: chId });
+          await scheduleAutoUnpin(env, chId, 12);
+        }
+        if (isTemp) {
+          await scheduleAutoDelete(env, chId, 24);
+        }
+        if (action === "pubboth" && cfg.BACKUP_CHANNEL_ID) {
+          await tg(cfg, "copyMessage", { ...copyBody, chat_id: cfg.BACKUP_CHANNEL_ID });
+        }
+
+        await addClosureHistory(env, postText);
+        await addDailyArchive(env, cfg, chId, postText);
+        await trackNewsWave(env);
+        await markPostAsHandled(env, null, postText);
+        const baleRes = await publishToBale(cfg, { text: postText, photoFileId });
+        const extraNote = shouldPin ? " + سنجاق ۱۲ساعته" : isTemp ? " + حذف ۲۴ساعته" : "";
+        const statusLabel = baleRes.ok ? `✅ تلگرام + بله${extraNote}` : `✅ تلگرام${extraNote}`;
+
+        await tg(cfg, "editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: buildPublishedKeyboard(chId, isCap, statusLabel),
+        });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ منتشر شد!" });
+      } else {
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: 

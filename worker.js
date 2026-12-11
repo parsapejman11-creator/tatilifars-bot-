@@ -1117,37 +1117,33 @@ async function callGemini(env, parts, temperature = 0.3) {
   throw new Error(lastError);
 }
 
-// --- OCR خودکار تصاویر کانال‌های منبع ---
+// --- OCR خودکار تصاویر کانال‌های منبع (تفکیک خطای موقت از پاسخ معتبر NO) ---
 async function extractClosureTextFromImageUrl(env, imageUrl) {
-  try {
-    const imgRes = await fetch(imageUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
-    if (!imgRes.ok) return null;
-    const contentType = imgRes.headers.get("content-type") || "image/jpeg";
-    if (!contentType.startsWith("image/")) return null;
-    const ab = await imgRes.arrayBuffer();
-    if (ab.byteLength < 3000 || ab.byteLength > 4 * 1024 * 1024) return null;
+  const imgRes = await fetch(imageUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+  if (!imgRes.ok) throw new Error("خطا در دریافت تصویر");
+  const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+  if (!contentType.startsWith("image/")) return null;
+  const ab = await imgRes.arrayBuffer();
+  if (ab.byteLength < 3000 || ab.byteLength > 4 * 1024 * 1024) return null;
 
-    const base64Image = arrayBufferToBase64(ab);
-    const prompt = `${getPersianDateContext()}
+  const base64Image = arrayBufferToBase64(ab);
+  const prompt = `${getPersianDateContext()}
 این تصویر از یک کانال خبری دریافت شده است. بررسی کن:
 1. آیا این تصویر یک نامه رسمی استانداری/آموزش و پرورش، پوستر اطلاعیه یا خبر درباره تعطیلی یا غیرحضوری شدن مدارس و دانشگاه‌های «استان فارس / شیراز» یا «سراسر کشور» است؟
 2. اگر نیست فقط و فقط NO برگردان.
 3. اگر هست، متن کامل و رسمی داخل تصویر را استخراج کن (بدون واترمارک، بدون آیدی کانال دیگر و بدون **).`;
 
-    const out = await callGemini(
-      env,
-      [
-        { text: prompt },
-        { inlineData: { mimeType: contentType.split(";")[0], data: base64Image } },
-      ],
-      0.1
-    );
-    if (!out || /^NO\b/i.test(out.trim())) return null;
-    stats.ocrCount += 1;
-    return cleanText(out);
-  } catch {
-    return null;
-  }
+  const out = await callGemini(
+    env,
+    [
+      { text: prompt },
+      { inlineData: { mimeType: contentType.split(";")[0], data: base64Image } },
+    ],
+    0.1
+  );
+  if (!out || /^NO\b/i.test(out.trim())) return null;
+  stats.ocrCount += 1;
+  return cleanText(out);
 }
 
 // --- پایش خودکار کانال‌های تلگرام + خبرگزاری‌های رسمی (RSS) ---
@@ -1365,11 +1361,22 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
     if (post.isImageOnly && post.photoUrl) {
       if (ocrUsedThisRun >= MAX_OCR_PER_RUN) continue;
       ocrUsedThisRun += 1;
-      await markPostAsHandled(env, post.postId, "");
-      const ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
-      if (!ocrText || ocrText.length < 20) continue;
+      let ocrText = null;
+      try {
+        ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
+      } catch (e) {
+        console.error("Auto OCR error:", e);
+        continue; // خطای موقت: ثبت نمی‌شود تا در نوبت بعدی دوباره تلاش شود
+      }
+      if (!ocrText || ocrText.length < 20) {
+        await markPostAsHandled(env, post.postId, "");
+        continue;
+      }
       post.text = ocrText;
-      if (await isPostAlreadyHandled(env, null, post.text)) continue;
+      if (await isPostAlreadyHandled(env, null, post.text)) {
+        await markPostAsHandled(env, post.postId, post.text);
+        continue;
+      }
     }
 
     const matchedWatch = watchKeywords.find((kw) => post.text.includes(kw));
@@ -1377,15 +1384,13 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
 
     if (!isClosure && !matchedWatch) continue;
 
-    await markPostAsHandled(env, post.postId, post.text);
-
-    // فقط خبرگزاری‌های رسمی یا کانال‌هایی که صراحتاً در /trusted ثبت شده‌اند معتبرند
     const isTrustedSource =
       post.isRss ||
       trustedChannels.includes((post.channelUsername || "").toLowerCase());
     const trustBadge = isTrustedSource ? "🟢 منبع رسمی و معتبر" : "🟡 نیازمند بررسی";
 
     if (matchedWatch && !isClosure) {
+      await markPostAsHandled(env, post.postId, post.text);
       foundCount += 1;
       await tg(cfg, "sendMessage", {
         chat_id: cfg.ADMIN_ID,
@@ -1399,14 +1404,19 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
     let result = null;
     try {
       result = await verifyAndRewriteAutoNews(env, post.text, ownRecentPosts);
-    } catch {
-      continue;
+    } catch (e) {
+      console.error("Auto Gemini verify error:", e);
+      continue; // خطای موقت جمینای: خبر ثبت نمی‌شود تا در نوبت بعدی دوباره بررسی شود
     }
+
+    // ثبت متن اصلی منبع با شناسه پست (برای تشخیص دقیق اصلاحیه‌های بعدی)
+    await markPostAsHandled(env, post.postId, post.text);
     if (!result) continue;
 
     foundCount += 1;
     stats.autoFound += 1;
-    await markPostAsHandled(env, post.postId, result.text);
+    // ثبت هش متن بازنویسی‌شده بدون بازنویسی روی post_norm شناسه اصلی
+    await markPostAsHandled(env, null, result.text);
     ownRecentPosts.push(result.text.slice(0, 350));
 
     const finalPost = formatWithSignature(result.text, 4090);
@@ -2232,7 +2242,7 @@ async function handleUpdate(env, update, baseUrl) {
           const lastNearTs = list
             .filter((it) => Number(it.targetTs) > now && Number(it.targetTs) <= nearWindow)
             .reduce((max, it) => Math.max(max, Number(it.targetTs) || 0), now);
-          targetTs = Math.floor((lastNearTs + 3 * 60 * 1000) / 60000) * 60000;
+          targetTs = Math.ceil((lastNearTs + 3 * 60 * 1000) / 60000) * 60000;
           const tParts = getTehranTimeParts(new Date(targetTs));
           timeStr = formatDualTime(tParts.hour, tParts.minute);
           tag = "(ضداسپم)";
@@ -2892,11 +2902,9 @@ export default {
 
     if (request.method === "GET") {
       if (url.searchParams.get("cron") === "1") {
-        if (cfg.WEBHOOK_SECRET) {
-          const reqSecret = url.searchParams.get("secret") || "";
-          if (!timingSafeEqual(reqSecret, cfg.WEBHOOK_SECRET)) {
-            return new Response("Forbidden", { status: 403 });
-          }
+        const reqSecret = url.searchParams.get("secret") || "";
+        if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(reqSecret, cfg.WEBHOOK_SECRET)) {
+          return new Response("Forbidden", { status: 403 });
         }
         const schedRes = await processScheduledPosts(env).catch((e) => {
           console.error("Cron sched error:", e);
@@ -2964,11 +2972,9 @@ export default {
     }
 
     if (request.method === "POST") {
-      if (cfg.WEBHOOK_SECRET) {
-        const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-        if (!timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
-          return new Response("Unauthorized", { status: 403 });
-        }
+      const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+      if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
+        return new Response("Unauthorized", { status: 403 });
       }
 
       let update;

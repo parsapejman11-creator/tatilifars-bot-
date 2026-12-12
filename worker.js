@@ -1,4 +1,4 @@
-Const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
+const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
 
 const AVAILABLE_MODELS = {
   lite: { id: "gemini-3.5-flash-lite", label: "⚡ جمینای 3.5 Flash-Lite (سریع)" },

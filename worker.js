@@ -1,5 +1,4 @@
-javascript
-const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
+Const SIGNATURE = "🌐 تعطیلی مدارس شیراز و فارس\n🆔 @TatiliFars";
 
 const AVAILABLE_MODELS = {
   lite: { id: "gemini-3.5-flash-lite", label: "⚡ جمینای 3.5 Flash-Lite (سریع)" },
@@ -60,17 +59,7 @@ const stats = {
   autoFound: 0,
 };
 
-// --- ابزارهای عمومی، Timeout، تبدیل اعداد و پارس ساعت و تاریخ چندروزه ---
-async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
+// --- ابزارهای عمومی، تبدیل اعداد و پارس ساعت و تاریخ چندروزه ---
 function toEnglishDigits(str) {
   return String(str || "")
     .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
@@ -116,7 +105,6 @@ function computeExactTargetTs(targetH, targetM, daysOffset = null) {
   let diffMins = targetH * 60 + targetM - (nowH * 60 + nowM);
   if (daysOffset !== null) {
     diffMins += daysOffset * 24 * 60;
-    if (daysOffset === 0 && diffMins <= 0) return null;
     if (diffMins <= 0) diffMins += 24 * 60;
   } else {
     if (diffMins <= 0) diffMins += 24 * 60;
@@ -179,12 +167,10 @@ function parseScheduleDateTime(input) {
 
   const parsedTime = parseUserTime(timePart);
   if (!parsedTime) return null;
-  const targetTs = computeExactTargetTs(parsedTime.hour, parsedTime.minute, daysOffset);
-  if (targetTs === null) return { error: "past_today" };
   return {
     hour: parsedTime.hour,
     minute: parsedTime.minute,
-    targetTs,
+    targetTs: computeExactTargetTs(parsedTime.hour, parsedTime.minute, daysOffset),
   };
 }
 
@@ -378,9 +364,7 @@ async function setActiveModelKey(env, key) {
   if (env.BOT_KV) {
     try {
       await env.BOT_KV.put("activeModelKey", key);
-    } catch (e) {
-      console.error("KV activeModelKey error:", e);
-    }
+    } catch {}
   }
 }
 
@@ -399,9 +383,7 @@ async function setAiChatMode(env, val) {
   if (env.BOT_KV) {
     try {
       await env.BOT_KV.put("aiChatMode", val ? "1" : "0");
-    } catch (e) {
-      console.error("KV aiChatMode error:", e);
-    }
+    } catch {}
   }
 }
 
@@ -417,13 +399,7 @@ async function getSleepMode(env) {
 
 async function setSleepMode(env, val) {
   memSleepMode = val;
-  if (env.BOT_KV) {
-    try {
-      await env.BOT_KV.put("sleepMode", val ? "1" : "0");
-    } catch (e) {
-      console.error("KV sleepMode error:", e);
-    }
-  }
+  if (env.BOT_KV) await env.BOT_KV.put("sleepMode", val ? "1" : "0");
 }
 
 async function getEmergencyMode(env) {
@@ -438,13 +414,7 @@ async function getEmergencyMode(env) {
 
 async function setEmergencyMode(env, val) {
   memEmergencyMode = val;
-  if (env.BOT_KV) {
-    try {
-      await env.BOT_KV.put("emergencyMode", val ? "1" : "0");
-    } catch (e) {
-      console.error("KV emergencyMode error:", e);
-    }
-  }
+  if (env.BOT_KV) await env.BOT_KV.put("emergencyMode", val ? "1" : "0");
 }
 
 async function getSourceChannels(env, cfg) {
@@ -462,11 +432,7 @@ async function getSourceChannels(env, cfg) {
 
 async function saveSourceChannels(env, list) {
   if (!env.BOT_KV) return;
-  try {
-    await env.BOT_KV.put("source_channels", JSON.stringify(list));
-  } catch (e) {
-    console.error("KV source_channels error:", e);
-  }
+  await env.BOT_KV.put("source_channels", JSON.stringify(list));
 }
 
 async function getTrustedChannels(env) {
@@ -481,11 +447,7 @@ async function getTrustedChannels(env) {
 
 async function saveTrustedChannels(env, list) {
   if (!env.BOT_KV) return;
-  try {
-    await env.BOT_KV.put("trusted_channels", JSON.stringify(list));
-  } catch (e) {
-    console.error("KV trusted_channels error:", e);
-  }
+  await env.BOT_KV.put("trusted_channels", JSON.stringify(list));
 }
 
 // --- آمارگیر تعداد اعضای کانال ---
@@ -517,14 +479,11 @@ async function sendBackupDocument(env, cfg, chatId) {
   const jsonStr = JSON.stringify(payload, null, 2);
   const form = new FormData();
   form.append("chat_id", String(chatId));
-  form.append(
-    "caption",
-    `💾 بکاپ کامل تنظیمات ربات تعطیلی فارس\n📅 تاریخ: ${dateKey}\n📡 کانال‌ها: ${payload.sourceChannels.length} | ⏰ صف زمان‌بندی: ${payload.scheduledPosts.length}`
-  );
+  form.append("caption", `💾 بکاپ کامل تنظیمات ربات تعطیلی فارس\n📅 تاریخ: ${dateKey}\n📡 کانال‌ها: ${payload.sourceChannels.length} | ⏰ صف زمان‌بندی: ${payload.scheduledPosts.length}`);
   form.append("document", new Blob([jsonStr], { type: "application/json" }), `tatilifars-backup-${dateKey}.json`);
 
   try {
-    await fetchWithTimeout(`${cfg.TELEGRAM_API}/sendDocument`, { method: "POST", body: form }, 20000);
+    await fetch(`${cfg.TELEGRAM_API}/sendDocument`, { method: "POST", body: form });
   } catch (e) {
     console.error("Backup error:", e);
     await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ خطا در ساخت فایل بکاپ." });
@@ -544,13 +503,9 @@ async function getPinnedPosts(env) {
 
 async function scheduleAutoUnpin(env, channelMsgId, hours = 12) {
   if (!env.BOT_KV || !channelMsgId) return;
-  try {
-    const list = await getPinnedPosts(env);
-    list.push({ channelMsgId, unpinAt: Date.now() + hours * 60 * 60 * 1000, retries: 0 });
-    await env.BOT_KV.put("pinned_posts", JSON.stringify(list.slice(-15)));
-  } catch (e) {
-    console.error("KV scheduleAutoUnpin error:", e);
-  }
+  const list = await getPinnedPosts(env);
+  list.push({ channelMsgId, unpinAt: Date.now() + hours * 60 * 60 * 1000, retries: 0 });
+  await env.BOT_KV.put("pinned_posts", JSON.stringify(list.slice(-15)));
 }
 
 async function processAutoUnpins(env) {
@@ -561,11 +516,9 @@ async function processAutoUnpins(env) {
   const cfg = getConfig(env);
   const now = Date.now();
   const remaining = [];
-  let changed = false;
 
   for (const item of list) {
     if (item.unpinAt <= now) {
-      changed = true;
       const res = await tg(cfg, "unpinChatMessage", { chat_id: cfg.CHANNEL_ID, message_id: item.channelMsgId });
       const gone = /not found|message to unpin/i.test(res?.description || "");
       if (!res?.ok && !gone && (item.retries || 0) < 3) {
@@ -576,12 +529,8 @@ async function processAutoUnpins(env) {
     }
   }
 
-  if (changed) {
-    try {
-      await env.BOT_KV.put("pinned_posts", JSON.stringify(remaining));
-    } catch (e) {
-      console.error("KV processAutoUnpins error:", e);
-    }
+  if (JSON.stringify(remaining) !== JSON.stringify(list)) {
+    await env.BOT_KV.put("pinned_posts", JSON.stringify(remaining));
   }
 }
 
@@ -598,13 +547,9 @@ async function getAutoDeletes(env) {
 
 async function scheduleAutoDelete(env, channelMsgId, hours = 24) {
   if (!env.BOT_KV || !channelMsgId) return;
-  try {
-    const list = await getAutoDeletes(env);
-    list.push({ channelMsgId, deleteAt: Date.now() + hours * 60 * 60 * 1000, retries: 0 });
-    await env.BOT_KV.put("auto_deletes", JSON.stringify(list.slice(-30)));
-  } catch (e) {
-    console.error("KV scheduleAutoDelete error:", e);
-  }
+  const list = await getAutoDeletes(env);
+  list.push({ channelMsgId, deleteAt: Date.now() + hours * 60 * 60 * 1000, retries: 0 });
+  await env.BOT_KV.put("auto_deletes", JSON.stringify(list.slice(-30)));
 }
 
 async function processAutoDeletes(env) {
@@ -615,11 +560,9 @@ async function processAutoDeletes(env) {
   const cfg = getConfig(env);
   const now = Date.now();
   const remaining = [];
-  let changed = false;
 
   for (const item of list) {
     if (item.deleteAt <= now) {
-      changed = true;
       const res = await tg(cfg, "deleteMessage", { chat_id: cfg.CHANNEL_ID, message_id: item.channelMsgId });
       const gone = /not found|message to delete/i.test(res?.description || "");
       if (!res?.ok && !gone && (item.retries || 0) < 3) {
@@ -630,12 +573,8 @@ async function processAutoDeletes(env) {
     }
   }
 
-  if (changed) {
-    try {
-      await env.BOT_KV.put("auto_deletes", JSON.stringify(remaining));
-    } catch (e) {
-      console.error("KV processAutoDeletes error:", e);
-    }
+  if (JSON.stringify(remaining) !== JSON.stringify(list)) {
+    await env.BOT_KV.put("auto_deletes", JSON.stringify(remaining));
   }
 }
 
@@ -652,18 +591,14 @@ async function getDailyArchive(env, dateKey = getTehranTimeParts().dateKey) {
 
 async function addDailyArchive(env, cfg, channelMsgId, text) {
   if (!env.BOT_KV || !channelMsgId) return;
-  try {
-    const { dateKey, hour, minute } = getTehranTimeParts();
-    const timeStr = formatDualTime(hour, minute);
-    const list = await getDailyArchive(env, dateKey);
-    const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
-    const link = ownUser && !/^-?\d+$/.test(ownUser) ? `https://t.me/${ownUser}/${channelMsgId}` : `#${channelMsgId}`;
-    const preview = stripSignature(text).replace(/\n+/g, " ").slice(0, 60);
-    list.push({ id: channelMsgId, time: timeStr, link, preview });
-    await env.BOT_KV.put(`archive:${dateKey}`, JSON.stringify(list.slice(-40)), { expirationTtl: 86400 * 3 });
-  } catch (e) {
-    console.error("KV addDailyArchive error:", e);
-  }
+  const { dateKey, hour, minute } = getTehranTimeParts();
+  const timeStr = formatDualTime(hour, minute);
+  const list = await getDailyArchive(env, dateKey);
+  const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
+  const link = ownUser && !/^-?\d+$/.test(ownUser) ? `https://t.me/${ownUser}/${channelMsgId}` : `#${channelMsgId}`;
+  const preview = stripSignature(text).replace(/\n+/g, " ").slice(0, 60);
+  list.push({ id: channelMsgId, time: timeStr, link, preview });
+  await env.BOT_KV.put(`archive:${dateKey}`, JSON.stringify(list.slice(-40)), { expirationTtl: 86400 * 3 });
 }
 
 async function sendDailyArchiveReport(env, cfg, chatId, { updateMemberSnapshot = false } = {}) {
@@ -675,17 +610,13 @@ async function sendDailyArchiveReport(env, cfg, chatId, { updateMemberSnapshot =
   if (typeof currentMembers === "number") {
     let diffText = "";
     if (env.BOT_KV) {
-      try {
-        const prevRaw = await env.BOT_KV.get("member_count_prev");
-        if (prevRaw !== null) {
-          const diff = currentMembers - Number(prevRaw);
-          diffText = diff > 0 ? ` (🟢 +${diff} امروز)` : diff < 0 ? ` (🔴 ${diff} امروز)` : " (⚪ بدون تغییر)";
-        }
-        if (updateMemberSnapshot) {
-          await env.BOT_KV.put("member_count_prev", String(currentMembers));
-        }
-      } catch (e) {
-        console.error("KV member_count_prev error:", e);
+      const prevRaw = await env.BOT_KV.get("member_count_prev");
+      if (prevRaw !== null) {
+        const diff = currentMembers - Number(prevRaw);
+        diffText = diff > 0 ? ` (🟢 +${diff} امروز)` : diff < 0 ? ` (🔴 ${diff} امروز)` : " (⚪ بدون تغییر)";
+      }
+      if (updateMemberSnapshot) {
+        await env.BOT_KV.put("member_count_prev", String(currentMembers));
       }
     }
     memberLine = `\n👥 اعضای کانال: <b>${currentMembers.toLocaleString("en-US")}</b>${diffText}`;
@@ -700,18 +631,10 @@ async function sendDailyArchiveReport(env, cfg, chatId, { updateMemberSnapshot =
     return !!res?.ok;
   }
 
-  const lines = list.map((it, i) => {
-    const safePreview = escapeHtml(it.preview || "پست رسانه‌ای");
-    if (typeof it.link === "string" && /^https?:\/\//i.test(it.link)) {
-      return `${i + 1}. ⏰ ${escapeHtml(it.time)} | <a href="${escapeHtml(it.link)}">${safePreview}...</a>`;
-    }
-    return `${i + 1}. ⏰ ${escapeHtml(it.time)} | #${escapeHtml(String(it.id || ""))} ${safePreview}...`;
-  });
-
-  const reportText = `🗂 <b>بایگانی پست‌های منتشرشده امروز (${list.length} پست)</b>${memberLine}\n\n${lines.join("\n")}`.slice(0, 4090);
+  const lines = list.map((it, i) => `${i + 1}. ⏰ ${it.time} | <a href="${it.link}">${escapeHtml(it.preview || "پست رسانه‌ای")}...</a>`);
   const res = await tg(cfg, "sendMessage", {
     chat_id: chatId,
-    text: reportText,
+    text: `🗂 <b>بایگانی پست‌های منتشرشده امروز (${list.length} پست)</b>${memberLine}\n\n${lines.join("\n")}`,
     parse_mode: "HTML",
     disable_web_page_preview: true,
   });
@@ -783,11 +706,7 @@ async function getWatchKeywords(env) {
 
 async function saveWatchKeywords(env, list) {
   if (!env.BOT_KV) return;
-  try {
-    await env.BOT_KV.put("watch_keywords", JSON.stringify(list));
-  } catch (e) {
-    console.error("KV watch_keywords error:", e);
-  }
+  await env.BOT_KV.put("watch_keywords", JSON.stringify(list));
 }
 
 async function getClosureHistory(env) {
@@ -802,15 +721,11 @@ async function getClosureHistory(env) {
 
 async function addClosureHistory(env, text) {
   if (!env.BOT_KV) return;
-  try {
-    const cleaned = stripSignature(text).slice(0, 400);
-    if (cleaned.length < 20) return;
-    const hist = await getClosureHistory(env);
-    hist.unshift({ ts: Date.now(), text: cleaned });
-    await env.BOT_KV.put("closure_history", JSON.stringify(hist.slice(0, 8)));
-  } catch (e) {
-    console.error("KV closure_history error:", e);
-  }
+  const cleaned = stripSignature(text).slice(0, 400);
+  if (cleaned.length < 20) return;
+  const hist = await getClosureHistory(env);
+  hist.unshift({ ts: Date.now(), text: cleaned });
+  await env.BOT_KV.put("closure_history", JSON.stringify(hist.slice(0, 8)));
 }
 
 async function getMergeBuffer(env) {
@@ -830,24 +745,12 @@ async function pushMergeBuffer(env, text) {
   buf.push(cleaned.slice(0, 600));
   const trimmed = buf.slice(-6);
   memMergeBuffer = trimmed;
-  if (env.BOT_KV) {
-    try {
-      await env.BOT_KV.put("merge_buffer", JSON.stringify(trimmed));
-    } catch (e) {
-      console.error("KV merge_buffer error:", e);
-    }
-  }
+  if (env.BOT_KV) await env.BOT_KV.put("merge_buffer", JSON.stringify(trimmed));
 }
 
 async function clearMergeBuffer(env) {
   memMergeBuffer = [];
-  if (env.BOT_KV) {
-    try {
-      await env.BOT_KV.put("merge_buffer", "[]");
-    } catch (e) {
-      console.error("KV clear merge_buffer error:", e);
-    }
-  }
+  if (env.BOT_KV) await env.BOT_KV.put("merge_buffer", "[]");
 }
 
 function getGeminiKeysWithNames(env) {
@@ -871,15 +774,11 @@ function getGeminiKeysWithNames(env) {
 // --- ارتباط امن با API تلگرام ---
 async function tg(cfg, method, body) {
   try {
-    const res = await fetchWithTimeout(
-      `${cfg.TELEGRAM_API}/${method}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-      15000
-    );
+    const res = await fetch(`${cfg.TELEGRAM_API}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     const text = await res.text();
     try {
       return JSON.parse(text);
@@ -901,46 +800,30 @@ async function publishToBale(cfg, { text = "", photoFileId = null }) {
     if (photoFileId) {
       const fileInfo = await tg(cfg, "getFile", { file_id: photoFileId });
       if (fileInfo.ok && fileInfo.result?.file_path) {
-        const imgRes = await fetchWithTimeout(
-          `https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${fileInfo.result.file_path}`,
-          {},
-          10000
-        );
+        const imgRes = await fetch(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${fileInfo.result.file_path}`);
         if (imgRes.ok) {
           const ab = await imgRes.arrayBuffer();
           const form = new FormData();
           form.append("chat_id", cfg.BALE_CHANNEL_ID);
           if (cleanPlainText) form.append("caption", cleanPlainText.slice(0, 1020));
           form.append("photo", new Blob([ab], { type: "image/jpeg" }), "photo.jpg");
-          const res = await fetchWithTimeout(`${baleApi}/sendPhoto`, { method: "POST", body: form }, 10000);
-          const raw = await res.text();
-          try {
-            const data = JSON.parse(raw);
-            if (data.ok) return { ok: true };
-          } catch {}
+          const res = await fetch(`${baleApi}/sendPhoto`, { method: "POST", body: form });
+          const data = await res.json();
+          if (data.ok) return { ok: true };
         }
       }
     }
     if (cleanPlainText) {
-      const res = await fetchWithTimeout(
-        `${baleApi}/sendMessage`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: cfg.BALE_CHANNEL_ID,
-            text: cleanPlainText.slice(0, 4090),
-          }),
-        },
-        8000
-      );
-      const raw = await res.text();
-      try {
-        const data = JSON.parse(raw);
-        return { ok: !!data.ok };
-      } catch {
-        return { ok: false };
-      }
+      const res = await fetch(`${baleApi}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: cfg.BALE_CHANNEL_ID,
+          text: cleanPlainText.slice(0, 4090),
+        }),
+      });
+      const data = await res.json();
+      return { ok: !!data.ok };
     }
   } catch (e) {
     console.error("Bale publish error:", e);
@@ -949,7 +832,7 @@ async function publishToBale(cfg, { text = "", photoFileId = null }) {
 }
 
 function escapeHtml(str) {
-  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return (str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function decodeHtmlEntities(str) {
@@ -985,61 +868,31 @@ async function checkPostCorrection(env, postId, rawText) {
   return false;
 }
 
-async function loadRecentNewsHashes(env) {
-  const merged = new Set(recentNewsHashes);
-  if (env.BOT_KV) {
-    try {
-      const rawHashes = await env.BOT_KV.get("recent_news_hashes");
-      if (rawHashes) {
-        const list = JSON.parse(rawHashes);
-        if (Array.isArray(list)) {
-          for (const h of list) {
-            if (typeof h === "string" && h.length >= 20) merged.add(h);
-          }
-        }
-      }
-    } catch {}
-  }
-  return { list: Array.from(merged), dirty: false };
-}
-
-async function flushRecentNewsHashes(env, hashCache) {
-  if (!env.BOT_KV || !hashCache || !hashCache.dirty) return;
-  try {
-    await env.BOT_KV.put("recent_news_hashes", JSON.stringify(hashCache.list.slice(0, 35)), {
-      expirationTtl: 86400,
-    });
-    hashCache.dirty = false;
-  } catch (e) {
-    console.error("KV flush recent_news_hashes error:", e);
-  }
-}
-
-async function isPostAlreadyHandled(env, postId, rawText = "", hashCache = null) {
+async function isPostAlreadyHandled(env, postId, rawText = "") {
   if (postId && seenMonitorPosts.has(postId)) return true;
 
   const norm = normalizeForDuplicate(rawText);
-  const checkDuplicateIn = (arr) =>
+  if (
     norm.length >= 20 &&
-    arr.some((h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45)));
-
-  if (checkDuplicateIn(recentNewsHashes)) return true;
-  if (hashCache && checkDuplicateIn(hashCache.list)) return true;
+    recentNewsHashes.some((h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45)))
+  ) {
+    return true;
+  }
 
   if (env.BOT_KV) {
     try {
       if (postId) {
         const seenId = await env.BOT_KV.get(`seen_id:${postId}`);
-        if (seenId === "1") {
-          seenMonitorPosts.add(postId);
-          return true;
-        }
+        if (seenId === "1") return true;
       }
-      if (!hashCache && norm.length >= 20) {
-        const rawHashes = await env.BOT_KV.get("recent_news_hashes");
-        if (rawHashes) {
-          const list = JSON.parse(rawHashes);
-          if (Array.isArray(list) && checkDuplicateIn(list)) return true;
+      const rawHashes = await env.BOT_KV.get("recent_news_hashes");
+      if (rawHashes && norm.length >= 20) {
+        const list = JSON.parse(rawHashes);
+        if (
+          Array.isArray(list) &&
+          list.some((h) => h === norm || h.includes(norm.slice(0, 45)) || norm.includes(h.slice(0, 45)))
+        ) {
+          return true;
         }
       }
     } catch {}
@@ -1047,20 +900,13 @@ async function isPostAlreadyHandled(env, postId, rawText = "", hashCache = null)
   return false;
 }
 
-async function markPostAsHandled(env, postId, rawText = "", hashCache = null) {
+async function markPostAsHandled(env, postId, rawText = "") {
   if (postId) seenMonitorPosts.add(postId);
 
   const norm = normalizeForDuplicate(rawText);
   if (norm.length >= 20) {
-    if (!recentNewsHashes.includes(norm)) {
-      recentNewsHashes.push(norm);
-      if (recentNewsHashes.length > 40) recentNewsHashes.shift();
-    }
-    if (hashCache && !hashCache.list.includes(norm)) {
-      hashCache.list.unshift(norm);
-      if (hashCache.list.length > 35) hashCache.list.length = 35;
-      hashCache.dirty = true;
-    }
+    recentNewsHashes.push(norm);
+    if (recentNewsHashes.length > 40) recentNewsHashes.shift();
   }
 
   if (env.BOT_KV) {
@@ -1071,7 +917,7 @@ async function markPostAsHandled(env, postId, rawText = "", hashCache = null) {
           await env.BOT_KV.put(`post_norm:${postId}`, norm, { expirationTtl: 86400 });
         }
       }
-      if (!hashCache && norm.length >= 20) {
+      if (norm.length >= 20) {
         const rawHashes = await env.BOT_KV.get("recent_news_hashes");
         const list = rawHashes ? JSON.parse(rawHashes) : [];
         if (!list.includes(norm)) {
@@ -1079,9 +925,7 @@ async function markPostAsHandled(env, postId, rawText = "", hashCache = null) {
           await env.BOT_KV.put("recent_news_hashes", JSON.stringify(list.slice(0, 35)), { expirationTtl: 86400 });
         }
       }
-    } catch (e) {
-      console.error("KV markPostAsHandled error:", e);
-    }
+    } catch {}
   }
 }
 
@@ -1106,7 +950,6 @@ function cleanText(rawText, entities = []) {
     /^(?:eitaa|rubika|soroush|bale|aparat|portal|whatsapp|telegram|instagram|shad|site|website|ایتا|روبیکا|سروش|بله|آپارات|پورتال|پرتال|واتساپ|تلگرام|اینستاگرام|شاد|سایت|وبسایت)$/i;
 
   const underscoreHashtagRegex = /^(?:#?[\u0600-\u06FFa-zA-Z0-9]+_[\u0600-\u06FFa-zA-Z0-9_]+\s*)+$/;
-  const officialAgencyRegex = /(استانداری|آموزش\s*و\s*پرورش|هواشناسی|مدیریت\s*بحران|فرمانداری)/i;
 
   const blockedLinePatterns = [
     /(کنکور\s*ایران|هم[\s‌]*کلاسی\s*من|اخبار\s*فارس|اخبار\s*شیراز|کانال\s*دانش[\s‌]*آموزی|کانال\s*خبری|کانال\s*اطلاعیه)/i,
@@ -1119,15 +962,12 @@ function cleanText(rawText, entities = []) {
   const lines = text.split("\n").filter((line) => {
     const trimmed = line.trim();
     if (!trimmed) return true;
-    const hasMeaningfulContent = /[\u0600-\u06FFa-zA-Z0-9۰-۹٠-٩]/.test(trimmed);
-    if (!hasMeaningfulContent) return false;
     const lettersOnly = trimmed.replace(/[^\u0600-\u06FFa-zA-Z\s]/g, "").trim();
-    if (lettersOnly && standalonePlatformRegex.test(lettersOnly)) return false;
+    if (!lettersOnly) return false;
+    if (standalonePlatformRegex.test(lettersOnly)) return false;
     if (underscoreHashtagRegex.test(trimmed)) return false;
-    if (!officialAgencyRegex.test(trimmed)) {
-      for (const pattern of blockedLinePatterns) {
-        if (pattern.test(trimmed) && trimmed.length < 150) return false;
-      }
+    for (const pattern of blockedLinePatterns) {
+      if (pattern.test(trimmed) && trimmed.length < 150) return false;
     }
     return true;
   });
@@ -1156,63 +996,19 @@ function formatWithSignature(text, maxTotal = 4096) {
 
 function formatStyledNewsHtml(text, maxTotal = 4096) {
   const cleaned = (text || "").trim();
+  if (!cleaned) return escapeHtml(SIGNATURE);
+  const lines = cleaned.split("\n");
+  const firstLine = `<b>${escapeHtml(lines[0])}</b>`;
+  const rest = lines.slice(1).map((l) => escapeHtml(l)).join("\n");
+  const body = rest ? `${firstLine}\n${rest}` : firstLine;
   const sig = escapeHtml(SIGNATURE);
-  if (!cleaned) return sig;
-
-  const build = (raw) => {
-    const lines = raw.split("\n");
-    const firstLine = `<b>${escapeHtml(lines[0])}</b>`;
-    const rest = lines.slice(1).map((l) => escapeHtml(l)).join("\n");
-    const body = rest ? `${firstLine}\n${rest}` : firstLine;
-    return `${body}\n\n${sig}`;
-  };
-
-  const full = build(cleaned);
+  const full = `${body}\n\n${sig}`;
   if (full.length <= maxTotal) return full;
-
-  let lo = 0;
-  let hi = cleaned.length;
-  let best = sig;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const candidateRaw = mid > 0 ? `${cleaned.slice(0, mid).trim()}...` : "";
-    const candidate = candidateRaw ? build(candidateRaw) : sig;
-    if (candidate.length <= maxTotal) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
+  return formatWithSignature(escapeHtml(cleaned), maxTotal);
 }
 
-function formatExpandableHtml(title, bodyLines, maxTotal = 4096) {
-  const safeTitle = `<b>${escapeHtml(title)}</b>`;
-  const sig = escapeHtml(SIGNATURE);
-  const rawBody = (bodyLines || []).join("\n");
-
-  const build = (body) =>
-    `${safeTitle}\n\n<blockquote expandable>${escapeHtml(body)}</blockquote>\n\n${sig}`;
-
-  const full = build(rawBody);
-  if (full.length <= maxTotal) return full;
-
-  let lo = 0;
-  let hi = rawBody.length;
-  let best = `${safeTitle}\n\n${sig}`;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const candidateBody = mid > 0 ? `${rawBody.slice(0, mid).trim()}...` : "";
-    const candidate = candidateBody ? build(candidateBody) : `${safeTitle}\n\n${sig}`;
-    if (candidate.length <= maxTotal) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
+function formatExpandableHtml(title, bodyLines) {
+  return `<b>${escapeHtml(title)}</b>\n\n<blockquote expandable>${escapeHtml(bodyLines.join("\n"))}</blockquote>\n\n${escapeHtml(SIGNATURE)}`;
 }
 
 // --- پنل مدیریت شیشه‌ای (/panel) ---
@@ -1266,15 +1062,14 @@ async function buildAdminPanel(env) {
   return { text, reply_markup };
 }
 
-function buildPublishedKeyboard(chId, isCap, statusLabel, withBtn = true) {
+function buildPublishedKeyboard(chId, isCap, statusLabel) {
   const c = isCap ? 1 : 0;
-  const b = withBtn ? 1 : 0;
   return {
     inline_keyboard: [
-      [{ text: statusLabel, callback_data: `pubinfo:${chId}:${c}:${b}` }],
+      [{ text: statusLabel, callback_data: `pubinfo:${chId}:${c}` }],
       [
-        { text: "⚠️ برچسب اصلاحیه/تکذیب", callback_data: `askfix:${chId}:${c}:${b}` },
-        { text: "🗑 حذف فوری از کانال", callback_data: `askdel:${chId}:${c}:${b}` },
+        { text: "⚠️ برچسب اصلاحیه/تکذیب", callback_data: `askfix:${chId}:${c}` },
+        { text: "🗑 حذف فوری از کانال", callback_data: `askdel:${chId}:${c}` },
       ],
     ],
   };
@@ -1390,41 +1185,28 @@ async function callGemini(env, parts, temperature = 0.3) {
   for (const apiKey of keys) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`;
     try {
-      const res = await fetchWithTimeout(
-        url,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature } }),
-        },
-        20000
-      );
-      const raw = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        lastError = `HTTP ${res.status}: پاسخ نامعتبر از جمینای`;
-        continue;
-      }
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature } }),
+      });
+      const data = await res.json();
       const output = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
       if (output) return output;
       lastError = data?.error?.message || lastError;
     } catch (err) {
-      lastError = err?.message || lastError;
+      lastError = err.message;
     }
   }
   throw new Error(lastError);
 }
 
-// --- OCR خودکار تصاویر کانال‌های منبع ---
+// --- OCR خودکار تصاویر کانال‌های منبع (تفکیک خطای موقت از پاسخ معتبر NO) ---
 async function extractClosureTextFromImageUrl(env, imageUrl) {
-  const imgRes = await fetchWithTimeout(imageUrl, { headers: { "User-Agent": "Mozilla/5.0" } }, 10000);
+  const imgRes = await fetch(imageUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!imgRes.ok) throw new Error("خطا در دریافت تصویر");
   const contentType = imgRes.headers.get("content-type") || "image/jpeg";
   if (!contentType.startsWith("image/")) return null;
-  const contentLen = Number(imgRes.headers.get("content-length") || "0");
-  if (contentLen > 4 * 1024 * 1024) return null;
   const ab = await imgRes.arrayBuffer();
   if (ab.byteLength < 3000 || ab.byteLength > 4 * 1024 * 1024) return null;
 
@@ -1453,7 +1235,7 @@ async function fetchOwnChannelRecentTexts(cfg, limit = 20, { onlyToday = false }
   const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
   if (!ownUser || /^-?\d+$/.test(ownUser)) return [];
   try {
-    const res = await fetchWithTimeout(`https://t.me/s/${ownUser}`, { headers: { "User-Agent": "Mozilla/5.0" } }, 8000);
+    const res = await fetch(`https://t.me/s/${ownUser}`, { headers: { "User-Agent": "Mozilla/5.0" } });
     if (!res.ok) return [];
     const html = await res.text();
     const blocks = html.split("tgme_widget_message_wrap").slice(1);
@@ -1480,7 +1262,7 @@ async function fetchOwnChannelRecentTexts(cfg, limit = 20, { onlyToday = false }
 }
 
 async function fetchRecentChannelPosts(channelUsername, windowMinutes = 18) {
-  const res = await fetchWithTimeout(`https://t.me/s/${channelUsername}`, { headers: { "User-Agent": "Mozilla/5.0" } }, 8000);
+  const res = await fetch(`https://t.me/s/${channelUsername}`, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!res.ok) return [];
   const html = await res.text();
   const blocks = html.split("tgme_widget_message_wrap").slice(1);
@@ -1502,7 +1284,7 @@ async function fetchRecentChannelPosts(channelUsername, windowMinutes = 18) {
       : "";
 
     const photoMatch = block.match(/tgme_widget_message_photo_wrap[^>]*style="[^"]*background-image:url\('([^']+)'\)/);
-    const photoUrl = photoMatch ? decodeHtmlEntities(photoMatch[1]) : null;
+    const photoUrl = photoMatch ? photoMatch[1] : null;
 
     if (rawText.length >= 20) {
       posts.push({
@@ -1531,7 +1313,7 @@ async function fetchRecentChannelPosts(channelUsername, windowMinutes = 18) {
 
 async function fetchRecentRssPosts(feed, windowMinutes = 25) {
   try {
-    const res = await fetchWithTimeout(feed.url, { headers: { "User-Agent": "Mozilla/5.0" } }, 7000);
+    const res = await fetch(feed.url, { headers: { "User-Agent": "Mozilla/5.0" } });
     if (!res.ok) return [];
     const xml = await res.text();
     const items = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
@@ -1550,7 +1332,7 @@ async function fetchRecentRssPosts(feed, windowMinutes = 25) {
 
       const title = decodeHtmlEntities(titleM[1]).replace(/<[^>]+>/g, "").trim();
       const desc = descM ? decodeHtmlEntities(descM[1]).replace(/<[^>]+>/g, "").trim() : "";
-      const link = linkM ? decodeHtmlEntities(linkM[1]).trim() : title.slice(0, 50);
+      const link = linkM ? linkM[1].trim() : title.slice(0, 50);
       const combined = desc ? `${title}\n${desc}` : title;
       if (combined.length >= 20) {
         posts.push({
@@ -1617,186 +1399,169 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
     return { checkedCount: 0, foundCount: 0, channels: 0, rssCount: 0, skippedQuiet: true };
   }
 
-  const [sourceChannels, trustedRaw, shouldAutoPublishRaw, ownRecentPosts, history, watchKeywords, hashCache] =
-    await Promise.all([
-      getSourceChannels(env, cfg),
-      getTrustedChannels(env),
-      forceAutoPublish ? Promise.resolve(true) : getSleepMode(env),
-      fetchOwnChannelRecentTexts(cfg, 20),
-      getClosureHistory(env),
-      getWatchKeywords(env),
-      loadRecentNewsHashes(env),
-    ]);
-
-  const trustedChannels = trustedRaw.map((c) => c.toLowerCase());
-  const shouldAutoPublish = forceAutoPublish || shouldAutoPublishRaw;
+  const sourceChannels = await getSourceChannels(env, cfg);
+  const trustedChannels = (await getTrustedChannels(env)).map((c) => c.toLowerCase());
   let checkedCount = 0;
   let foundCount = 0;
   let ocrUsedThisRun = 0;
   const MAX_OCR_PER_RUN = 3;
 
+  const shouldAutoPublish = forceAutoPublish || (await getSleepMode(env));
+  const ownRecentPosts = await fetchOwnChannelRecentTexts(cfg, 20);
+  const history = await getClosureHistory(env);
   for (const h of history) {
     if (h?.text && !ownRecentPosts.includes(h.text)) {
       ownRecentPosts.unshift(h.text);
     }
   }
-
-  const fetchTasks = [
-    ...sourceChannels.map((ch) => fetchRecentChannelPosts(ch, windowMinutes)),
-    ...RSS_FEEDS.map((feed) => fetchRecentRssPosts(feed, windowMinutes + 10)),
-  ];
-  const fetchResults = await Promise.allSettled(fetchTasks);
+  const watchKeywords = await getWatchKeywords(env);
   const allPosts = [];
-  for (const r of fetchResults) {
-    if (r.status === "fulfilled" && Array.isArray(r.value)) {
-      allPosts.push(...r.value);
-    }
+
+  for (const ch of sourceChannels) {
+    try {
+      const posts = await fetchRecentChannelPosts(ch, windowMinutes);
+      allPosts.push(...posts);
+    } catch {}
   }
 
-  try {
-    for (const post of allPosts) {
-      checkedCount += 1;
+  for (const feed of RSS_FEEDS) {
+    try {
+      const rssPosts = await fetchRecentRssPosts(feed, windowMinutes + 10);
+      allPosts.push(...rssPosts);
+    } catch {}
+  }
 
-      if (!post.isRss && post.text && matchesClosureKeywords(post.text)) {
-        const wasEdited = await checkPostCorrection(env, post.postId, post.text);
-        if (wasEdited) {
-          foundCount += 1;
-          await tg(cfg, "sendMessage", {
-            chat_id: cfg.ADMIN_ID,
-            text: `⚠️ [تشخیص اصلاحیه منبع از ${post.sourceLabel}]\nمنبع اصلی متن پست قبلی خود را ویرایش کرد! نسخه جدید:\n\n${formatWithSignature(cleanText(post.text), 3700)}`,
-            disable_web_page_preview: true,
-            reply_markup: buildKeyboard({ withBtn: true }),
-          });
-          continue;
-        }
-      }
+  for (const post of allPosts) {
+    checkedCount += 1;
 
-      if (await isPostAlreadyHandled(env, post.postId, post.text, hashCache)) continue;
-
-      if (post.isImageOnly && post.photoUrl) {
-        if (ocrUsedThisRun >= MAX_OCR_PER_RUN) continue;
-        ocrUsedThisRun += 1;
-        let ocrText = null;
-        try {
-          ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
-        } catch (e) {
-          console.error("Auto OCR error:", e);
-          continue;
-        }
-        if (!ocrText || ocrText.length < 20) {
-          await markPostAsHandled(env, post.postId, "", hashCache);
-          continue;
-        }
-        post.text = ocrText;
-        if (await isPostAlreadyHandled(env, null, post.text, hashCache)) {
-          await markPostAsHandled(env, post.postId, post.text, hashCache);
-          continue;
-        }
-      }
-
-      const matchedWatch = watchKeywords.find((kw) => kw && post.text.includes(kw));
-      const isClosure = matchesClosureKeywords(post.text);
-
-      if (!isClosure && !matchedWatch) continue;
-
-      const isTrustedSource =
-        post.isRss ||
-        trustedChannels.includes((post.channelUsername || "").toLowerCase());
-      const trustBadge = isTrustedSource ? "🟢 منبع رسمی و معتبر" : "🟡 نیازمند بررسی";
-
-      if (matchedWatch && !isClosure) {
-        await markPostAsHandled(env, post.postId, post.text, hashCache);
+    if (!post.isRss && post.text && matchesClosureKeywords(post.text)) {
+      const wasEdited = await checkPostCorrection(env, post.postId, post.text);
+      if (wasEdited) {
         foundCount += 1;
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `🔔 [هشدار کلمه «${matchedWatch}» | ${post.sourceLabel} | ${trustBadge}]\n\n${formatWithSignature(cleanText(post.text), 3700)}`,
+          text: `⚠️ [تشخیص اصلاحیه منبع از ${post.sourceLabel}]\nمنبع اصلی متن پست قبلی خود را ویرایش کرد! نسخه جدید:\n\n${formatWithSignature(cleanText(post.text), 3700)}`,
           disable_web_page_preview: true,
           reply_markup: buildKeyboard({ withBtn: true }),
         });
         continue;
-      }
-
-      let result = null;
-      try {
-        result = await verifyAndRewriteAutoNews(env, post.text, ownRecentPosts);
-      } catch (e) {
-        console.error("Auto Gemini verify error:", e);
-        continue;
-      }
-
-      await markPostAsHandled(env, post.postId, post.text, hashCache);
-      if (!result) continue;
-
-      foundCount += 1;
-      stats.autoFound += 1;
-      await markPostAsHandled(env, null, result.text, hashCache);
-      ownRecentPosts.push(result.text.slice(0, 350));
-
-      const finalPost = formatWithSignature(result.text, 4090);
-
-      if (shouldAutoPublish && result.isOfficial && isTrustedSource) {
-        const pubRes = await tg(cfg, "sendMessage", {
-          chat_id: cfg.CHANNEL_ID,
-          text: finalPost,
-          disable_web_page_preview: true,
-          reply_markup: cfg.CHANNEL_BUTTON,
-        });
-        if (pubRes.ok) {
-          stats.published += 1;
-          await addClosureHistory(env, result.text);
-          await addDailyArchive(env, cfg, pubRes.result?.message_id, result.text);
-          await trackNewsWave(env);
-          const baleRes = await publishToBale(cfg, { text: finalPost });
-          const targetLabel = baleRes.ok
-            ? "در تلگرام و بله"
-            : baleRes.skipped
-              ? "در تلگرام"
-              : "در تلگرام (⚠️ ارسال به بله ناموفق بود)";
-          await tg(cfg, "sendMessage", {
-            chat_id: cfg.ADMIN_ID,
-            text: `🌙 [پایش خودکار حالت خواب | ${trustBadge}]\nخبر رسمی از ${post.sourceLabel} مستقیم ${targetLabel} منتشر شد:\n\n${result.text.slice(0, 300)}...`,
-          });
-        }
-      } else {
-        await tg(cfg, "sendMessage", {
-          chat_id: cfg.ADMIN_ID,
-          text: `🔎 [پایش خودکار | ${post.sourceLabel} | ${trustBadge}]\n\n${finalPost}`,
-          disable_web_page_preview: true,
-          reply_markup: buildKeyboard({ withBtn: true }),
-        });
       }
     }
-  } finally {
-    await flushRecentNewsHashes(env, hashCache);
-  }
 
+    if (await isPostAlreadyHandled(env, post.postId, post.text)) continue;
+
+    if (post.isImageOnly && post.photoUrl) {
+      if (ocrUsedThisRun >= MAX_OCR_PER_RUN) continue;
+      ocrUsedThisRun += 1;
+      let ocrText = null;
+      try {
+        ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
+      } catch (e) {
+        console.error("Auto OCR error:", e);
+        continue;
+      }
+      if (!ocrText || ocrText.length < 20) {
+        await markPostAsHandled(env, post.postId, "");
+        continue;
+      }
+      post.text = ocrText;
+      if (await isPostAlreadyHandled(env, null, post.text)) {
+        await markPostAsHandled(env, post.postId, post.text);
+        continue;
+      }
+    }
+
+    const matchedWatch = watchKeywords.find((kw) => post.text.includes(kw));
+    const isClosure = matchesClosureKeywords(post.text);
+
+    if (!isClosure && !matchedWatch) continue;
+
+    const isTrustedSource =
+      post.isRss ||
+      trustedChannels.includes((post.channelUsername || "").toLowerCase());
+    const trustBadge = isTrustedSource ? "🟢 منبع رسمی و معتبر" : "🟡 نیازمند بررسی";
+
+    if (matchedWatch && !isClosure) {
+      await markPostAsHandled(env, post.postId, post.text);
+      foundCount += 1;
+      await tg(cfg, "sendMessage", {
+        chat_id: cfg.ADMIN_ID,
+        text: `🔔 [هشدار کلمه «${matchedWatch}» | ${post.sourceLabel} | ${trustBadge}]\n\n${formatWithSignature(cleanText(post.text), 3700)}`,
+        disable_web_page_preview: true,
+        reply_markup: buildKeyboard({ withBtn: true }),
+      });
+      continue;
+    }
+
+    let result = null;
+    try {
+      result = await verifyAndRewriteAutoNews(env, post.text, ownRecentPosts);
+    } catch (e) {
+      console.error("Auto Gemini verify error:", e);
+      continue;
+    }
+
+    await markPostAsHandled(env, post.postId, post.text);
+    if (!result) continue;
+
+    foundCount += 1;
+    stats.autoFound += 1;
+    await markPostAsHandled(env, null, result.text);
+    ownRecentPosts.push(result.text.slice(0, 350));
+
+    const finalPost = formatWithSignature(result.text, 4090);
+
+    if (shouldAutoPublish && result.isOfficial && isTrustedSource) {
+      const pubRes = await tg(cfg, "sendMessage", {
+        chat_id: cfg.CHANNEL_ID,
+        text: finalPost,
+        disable_web_page_preview: true,
+        reply_markup: cfg.CHANNEL_BUTTON,
+      });
+      if (pubRes.ok) {
+        stats.published += 1;
+        await addClosureHistory(env, result.text);
+        await addDailyArchive(env, cfg, pubRes.result?.message_id, result.text);
+        await trackNewsWave(env);
+        const baleRes = await publishToBale(cfg, { text: finalPost });
+        const targetLabel = baleRes.ok
+          ? "در تلگرام و بله"
+          : baleRes.skipped
+            ? "در تلگرام"
+            : "در تلگرام (⚠️ ارسال به بله ناموفق بود)";
+        await tg(cfg, "sendMessage", {
+          chat_id: cfg.ADMIN_ID,
+          text: `🌙 [پایش خودکار حالت خواب | ${trustBadge}]\nخبر رسمی از ${post.sourceLabel} مستقیم ${targetLabel} منتشر شد:\n\n${result.text.slice(0, 300)}...`,
+        });
+      }
+    } else {
+      await tg(cfg, "sendMessage", {
+        chat_id: cfg.ADMIN_ID,
+        text: `🔎 [پایش خودکار | ${post.sourceLabel} | ${trustBadge}]\n\n${finalPost}`,
+        disable_web_page_preview: true,
+        reply_markup: buildKeyboard({ withBtn: true }),
+      });
+    }
+  }
   return { checkedCount, foundCount, channels: sourceChannels.length, rssCount: RSS_FEEDS.length };
 }
 
-// --- زمان‌بندی پست‌ها (بدون نوشتن اضافی در KV هنگام خالی بودن صف + مرتب‌سازی خودکار) ---
+// --- زمان‌بندی پست‌ها (قفل اجرایی ضدتکرار + حذف پس از ارسال موفق + ۵ نوبت تلاش مجدد) ---
 async function getScheduledPosts(env) {
   if (!env.BOT_KV) return [];
   try {
     const raw = await env.BOT_KV.get("scheduled_posts");
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.sort((a, b) => Number(a.targetTs) - Number(b.targetTs));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 async function saveScheduledPosts(env, list) {
-  if (!env.BOT_KV) return false;
-  try {
-    const sorted = [...list].sort((a, b) => Number(a.targetTs) - Number(b.targetTs));
-    await env.BOT_KV.put("scheduled_posts", JSON.stringify(sorted));
-    return true;
-  } catch (e) {
-    console.error("KV saveScheduledPosts error:", e);
-    return false;
-  }
+  if (!env.BOT_KV) return;
+  await env.BOT_KV.put("scheduled_posts", JSON.stringify(list));
 }
 
 function formatSchedulesListText(list) {
@@ -1814,22 +1579,10 @@ function formatSchedulesListText(list) {
 async function processScheduledPosts(env) {
   if (!env.BOT_KV) return { sent: 0, failed: 0 };
 
-  const initialList = await getScheduledPosts(env);
-  if (initialList.length === 0) return { sent: 0, failed: 0 };
-
-  const checkNow = Date.now();
-  if (!initialList.some((it) => Number(it.targetTs) <= checkNow)) {
-    return { sent: 0, failed: 0 };
-  }
-
   const lockKey = "sched_exec_lock";
-  try {
-    const existingLock = await env.BOT_KV.get(lockKey);
-    if (existingLock) return { sent: 0, failed: 0, locked: true };
-    await env.BOT_KV.put(lockKey, String(Date.now()), { expirationTtl: 60 });
-  } catch (e) {
-    console.error("KV sched_exec_lock error:", e);
-  }
+  const existingLock = await env.BOT_KV.get(lockKey);
+  if (existingLock) return { sent: 0, failed: 0, locked: true };
+  await env.BOT_KV.put(lockKey, String(Date.now()), { expirationTtl: 60 });
 
   let sent = 0;
   let failed = 0;
@@ -1863,7 +1616,7 @@ async function processScheduledPosts(env) {
       try {
         res = await sendItemOnce(item);
         if (!res?.ok) {
-          await sleepMs(3000);
+          await sleepMs(10000);
           res = await sendItemOnce(item);
         }
       } catch (err) {
@@ -2044,12 +1797,9 @@ async function runAutoWeatherAndAqi(env) {
     const lastAlert = Number((await env.BOT_KV.get("last_aqi_alert_ts")) || "0");
     if (Date.now() - lastAlert > 3 * 60 * 60 * 1000) {
       const shiraz = FARS_CITIES[0];
-      const res = await fetchWithTimeout(
-        `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${shiraz.lat}&longitude=${shiraz.lon}&current=us_aqi&timezone=Asia%2FTehran`,
-        {},
-        8000
+      const res = await fetch(
+        `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${shiraz.lat}&longitude=${shiraz.lon}&current=us_aqi&timezone=Asia%2FTehran`
       );
-      if (!res.ok) return;
       const data = await res.json();
       const aqi = data?.current?.us_aqi;
       if (typeof aqi === "number" && aqi >= 150) {
@@ -2077,7 +1827,7 @@ async function downloadTelegramPhotoBase64(cfg, photos) {
   const fileInfo = await tg(cfg, "getFile", { file_id: bestPhoto.file_id });
   if (!fileInfo.ok || !fileInfo.result?.file_path) throw new Error("دریافت فایل عکس ناموفق بود.");
   const filePath = fileInfo.result.file_path;
-  const imgRes = await fetchWithTimeout(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${filePath}`, {}, 12000);
+  const imgRes = await fetch(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${filePath}`);
   if (!imgRes.ok) throw new Error("دانلود عکس ناموفق بود.");
   const base64Image = arrayBufferToBase64(await imgRes.arrayBuffer());
   const mimeType = filePath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
@@ -2093,7 +1843,7 @@ async function sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, caption, repl
   ];
   for (const shotUrl of urls) {
     try {
-      const imgRes = await fetchWithTimeout(shotUrl, { headers: { "User-Agent": "Mozilla/5.0" } }, 15000);
+      const imgRes = await fetch(shotUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
       const contentType = imgRes.headers.get("content-type") || "";
       if (imgRes.ok && contentType.startsWith("image/")) {
         const ab = await imgRes.arrayBuffer();
@@ -2103,7 +1853,7 @@ async function sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, caption, repl
           if (caption) form.append("caption", caption.slice(0, 1020));
           if (replyMarkup) form.append("reply_markup", JSON.stringify(replyMarkup));
           form.append("photo", new Blob([ab], { type: contentType }), "poster.png");
-          const tgRes = await fetchWithTimeout(`${cfg.TELEGRAM_API}/sendPhoto`, { method: "POST", body: form }, 20000);
+          const tgRes = await fetch(`${cfg.TELEGRAM_API}/sendPhoto`, { method: "POST", body: form });
           const tgData = await tgRes.json();
           if (tgData.ok) return tgData;
         }
@@ -2114,12 +1864,10 @@ async function sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, caption, repl
 }
 
 function renderWatermarkHtml(logoUrl, photoDataUri) {
-  const safeLogo = escapeHtml(logoUrl);
-  return `<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;background:#0b1120;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;font-family:'Vazirmatn',sans-serif}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(28px) brightness(0.45);transform:scale(1.1)}.main-img{position:relative;z-index:2;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 20px 60px rgba(0,0,0,0.6)}.wm{position:absolute;bottom:34px;right:34px;z-index:5;display:flex;align-items:center;gap:14px;background:rgba(15,23,42,0.78);backdrop-filter:blur(12px);border:1.5px solid rgba(255,255,255,0.28);padding:12px 24px;border-radius:999px;color:#fff;font-size:28px;font-weight:900;box-shadow:0 10px 30px rgba(0,0,0,0.45)}.wm img{width:46px;height:46px;border-radius:12px;object-fit:cover}</style></head><body><img class="bg" src="${photoDataUri}"/><img class="main-img" src="${photoDataUri}"/><div class="wm"><img src="${safeLogo}" onerror="this.style.display='none'"/><span>@TatiliFars</span></div></body></html>`;
+  return `<!DOCTYPE html><html lang="fa"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;background:#0b1120;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;font-family:'Vazirmatn',sans-serif}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(28px) brightness(0.45);transform:scale(1.1)}.main-img{position:relative;z-index:2;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 20px 60px rgba(0,0,0,0.6)}.wm{position:absolute;bottom:34px;right:34px;z-index:5;display:flex;align-items:center;gap:14px;background:rgba(15,23,42,0.78);backdrop-filter:blur(12px);border:1.5px solid rgba(255,255,255,0.28);padding:12px 24px;border-radius:999px;color:#fff;font-size:28px;font-weight:900;box-shadow:0 10px 30px rgba(0,0,0,0.45)}.wm img{width:46px;height:46px;border-radius:12px;object-fit:cover}</style></head><body><img class="bg" src="${photoDataUri}"/><img class="main-img" src="${photoDataUri}"/><div class="wm"><img src="${logoUrl}" onerror="this.style.display='none'"/><span>@TatiliFars</span></div></body></html>`;
 }
 
 function renderGridPosterHtml(logoUrl, badgeText, rawText, accent = "#38bdf8") {
-  const safeLogo = escapeHtml(logoUrl);
   const lines = (rawText || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const title = lines[0] || badgeText;
   const rows = lines.slice(1).filter((l) => !l.includes("@TatiliFars") && !l.includes("تعطیلی مدارس شیراز"));
@@ -2128,11 +1876,10 @@ function renderGridPosterHtml(logoUrl, badgeText, rawText, accent = "#38bdf8") {
     .map((row) => `<div class="row">${escapeHtml(row.replace(/^▪️\s*/, ""))}</div>`)
     .join("");
 
-  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@500;700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;background:linear-gradient(145deg,#09111f,#0f2942 55%,#0b192c);display:flex;align-items:center;justify-content:center;padding:48px;color:#f8fafc}.card{width:100%;height:100%;background:rgba(255,255,255,0.09);backdrop-filter:blur(24px);border:1.5px solid rgba(255,255,255,0.22);border-radius:40px;padding:44px 50px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 28px 70px rgba(0,0,0,0.45)}.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.title{font-size:34px;font-weight:900;color:#fff}.pill{background:${accent};color:#08101e;font-size:22px;font-weight:900;padding:8px 22px;border-radius:999px}.list{display:flex;flex-direction:column;gap:14px;flex:1;justify-content:center}.row{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:15px 22px;font-size:25px;font-weight:700;color:#f1f5f9}.footer{margin-top:22px;padding-top:20px;border-top:1px solid rgba(255,255,255,0.18);display:flex;justify-content:space-between;align-items:center;font-size:25px;font-weight:700;color:rgba(255,255,255,0.88)}.brand{display:flex;align-items:center;gap:14px}.logo{width:52px;height:52px;border-radius:14px;object-fit:cover}</style></head><body><div class="card"><div class="head"><div class="title">${escapeHtml(title)}</div><div class="pill">${escapeHtml(badgeText)}</div></div><div class="list">${itemsHtml || `<div class="row">${escapeHtml(rawText)}</div>`}</div><div class="footer"><span class="brand"><img class="logo" src="${safeLogo}" onerror="this.style.display='none'"/><span>تعطیلی مدارس شیراز و فارس</span></span><span dir="ltr">@TatiliFars</span></div></div></body></html>`;
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@500;700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;background:linear-gradient(145deg,#09111f,#0f2942 55%,#0b192c);display:flex;align-items:center;justify-content:center;padding:48px;color:#f8fafc}.card{width:100%;height:100%;background:rgba(255,255,255,0.09);backdrop-filter:blur(24px);border:1.5px solid rgba(255,255,255,0.22);border-radius:40px;padding:44px 50px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 28px 70px rgba(0,0,0,0.45)}.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.title{font-size:34px;font-weight:900;color:#fff}.pill{background:${accent};color:#08101e;font-size:22px;font-weight:900;padding:8px 22px;border-radius:999px}.list{display:flex;flex-direction:column;gap:14px;flex:1;justify-content:center}.row{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:15px 22px;font-size:25px;font-weight:700;color:#f1f5f9}.footer{margin-top:22px;padding-top:20px;border-top:1px solid rgba(255,255,255,0.18);display:flex;justify-content:space-between;align-items:center;font-size:25px;font-weight:700;color:rgba(255,255,255,0.88)}.brand{display:flex;align-items:center;gap:14px}.logo{width:52px;height:52px;border-radius:14px;object-fit:cover}</style></head><body><div class="card"><div class="head"><div class="title">${escapeHtml(title)}</div><div class="pill">${escapeHtml(badgeText)}</div></div><div class="list">${itemsHtml || `<div class="row">${escapeHtml(rawText)}</div>`}</div><div class="footer"><span class="brand"><img class="logo" src="${logoUrl}" onerror="this.style.display='none'"/><span>تعطیلی مدارس شیراز و فارس</span></span><span dir="ltr">@TatiliFars</span></div></div></body></html>`;
 }
 
 function renderPosterHtml(logoUrl, theme, rawText, catKey = "etela") {
-  const safeLogo = escapeHtml(logoUrl);
   const text = (rawText || "").trim();
   const len = text.length;
   let fontSize = 42, lineHeight = 1.85;
@@ -2150,7 +1897,7 @@ function renderPosterHtml(logoUrl, theme, rawText, catKey = "etela") {
   };
   const t = themes[theme] || themes.dark;
 
-  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;background:${t.bg};display:flex;align-items:center;justify-content:center;padding:56px;overflow:hidden}.card{width:100%;height:100%;background:${t.card};border:${t.border};border-radius:42px;padding:52px 58px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 64px rgba(0,0,0,0.4)}.badge{align-self:flex-start;background:${t.badgeBg};color:${t.badgeColor};font-weight:900;font-size:28px;padding:12px 30px;border-radius:999px;margin-bottom:24px;flex-shrink:0}.content{color:${t.textColor};font-size:${fontSize}px;line-height:${lineHeight};font-weight:700;flex:1;display:flex;align-items:center;overflow:hidden;word-break:break-word}.footer{margin-top:30px;padding-top:24px;flex-shrink:0;border-top:1px solid rgba(255,255,255,0.2);display:flex;justify-content:space-between;align-items:center;color:${t.footerColor};font-size:27px;font-weight:700}.brand{display:flex;align-items:center;gap:16px}.logo{width:58px;height:58px;border-radius:16px;object-fit:cover}</style></head><body><div class="card">${badgeLabel ? `<div class="badge">${escapeHtml(badgeLabel)}</div>` : ""}<div class="content"><div>${safeText}</div></div><div class="footer"><span class="brand"><img class="logo" src="${safeLogo}" onerror="this.style.display='none'"/><span>تعطیلی مدارس شیراز و فارس</span></span><span dir="ltr">@TatiliFars</span></div></div></body></html>`;
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"/><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700;900&display=swap" rel="stylesheet"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1080px;height:1080px;font-family:'Vazirmatn',sans-serif;background:${t.bg};display:flex;align-items:center;justify-content:center;padding:56px;overflow:hidden}.card{width:100%;height:100%;background:${t.card};border:${t.border};border-radius:42px;padding:52px 58px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 64px rgba(0,0,0,0.4)}.badge{align-self:flex-start;background:${t.badgeBg};color:${t.badgeColor};font-weight:900;font-size:28px;padding:12px 30px;border-radius:999px;margin-bottom:24px;flex-shrink:0}.content{color:${t.textColor};font-size:${fontSize}px;line-height:${lineHeight};font-weight:700;flex:1;display:flex;align-items:center;overflow:hidden;word-break:break-word}.footer{margin-top:30px;padding-top:24px;flex-shrink:0;border-top:1px solid rgba(255,255,255,0.2);display:flex;justify-content:space-between;align-items:center;color:${t.footerColor};font-size:27px;font-weight:700}.brand{display:flex;align-items:center;gap:16px}.logo{width:58px;height:58px;border-radius:16px;object-fit:cover}</style></head><body><div class="card">${badgeLabel ? `<div class="badge">${escapeHtml(badgeLabel)}</div>` : ""}<div class="content"><div>${safeText}</div></div><div class="footer"><span class="brand"><img class="logo" src="${logoUrl}" onerror="this.style.display='none'"/><span>تعطیلی مدارس شیراز و فارس</span></span><span dir="ltr">@TatiliFars</span></div></div></body></html>`;
 }
 
 function weatherCodeToFa(code) {
@@ -2176,12 +1923,7 @@ function aqiToFa(aqi) {
 async function getFarsWeatherReport() {
   const lats = FARS_CITIES.map((c) => c.lat).join(",");
   const lons = FARS_CITIES.map((c) => c.lon).join(",");
-  const res = await fetchWithTimeout(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTehran&forecast_days=3`,
-    {},
-    10000
-  );
-  if (!res.ok) throw new Error(`خطای سرویس هواشناسی (HTTP ${res.status})`);
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTehran&forecast_days=3`);
   const raw = await res.json();
   const list = Array.isArray(raw) ? raw : [raw];
   const todayFa = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Tehran" }).format(new Date());
@@ -2207,12 +1949,7 @@ async function getFarsWeatherReport() {
 async function getFarsAqiReport() {
   const lats = FARS_CITIES.map((c) => c.lat).join(",");
   const lons = FARS_CITIES.map((c) => c.lon).join(",");
-  const res = await fetchWithTimeout(
-    `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lons}&current=us_aqi&timezone=Asia%2FTehran`,
-    {},
-    10000
-  );
-  if (!res.ok) throw new Error(`خطای سرویس آلودگی هوا (HTTP ${res.status})`);
+  const res = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lons}&current=us_aqi&timezone=Asia%2FTehran`);
   const raw = await res.json();
   const list = Array.isArray(raw) ? raw : [raw];
   const todayFa = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Tehran" }).format(new Date());
@@ -2225,29 +1962,16 @@ async function getFarsAqiReport() {
 }
 
 async function sendStatusReport(env, cfg, chatId) {
-  const [
-    isSleep,
-    isEmergency,
-    modelKey,
-    schedList,
-    watchList,
-    sourceChannels,
-    trustedList,
-    pinnedList,
-    autoDelList,
-    memberCount,
-  ] = await Promise.all([
-    getSleepMode(env),
-    getEmergencyMode(env),
-    getActiveModelKey(env),
-    getScheduledPosts(env),
-    getWatchKeywords(env),
-    getSourceChannels(env, cfg),
-    getTrustedChannels(env),
-    getPinnedPosts(env),
-    getAutoDeletes(env),
-    getChannelMemberCount(cfg),
-  ]);
+  const isSleep = await getSleepMode(env);
+  const isEmergency = await getEmergencyMode(env);
+  const modelKey = await getActiveModelKey(env);
+  const schedList = await getScheduledPosts(env);
+  const watchList = await getWatchKeywords(env);
+  const sourceChannels = await getSourceChannels(env, cfg);
+  const trustedList = await getTrustedChannels(env);
+  const pinnedList = await getPinnedPosts(env);
+  const autoDelList = await getAutoDeletes(env);
+  const memberCount = await getChannelMemberCount(cfg);
   const baleReady = !!(cfg.BALE_TOKEN && cfg.BALE_CHANNEL_ID);
   const nowParts = getTehranTimeParts();
 
@@ -2270,7 +1994,6 @@ async function sendStatusReport(env, cfg, chatId) {
       `📌 سنجاق ۱۲ساعته: ${pinnedList.length} | ⏳ حذف موقت ۲۴ساعته: ${autoDelList.length}`,
       `🔔 کلمات کلیدی: ${watchList.length ? watchList.join(" ، ") : "ندارد"}`,
       `⏰ پست‌های زمان‌بندی‌شده: ${schedList.length}`,
-      `📊 آمار نشست فعلی: انتشار ${stats.published} | AI ${stats.aiRewrites} | OCR ${stats.ocrCount} | پوستر ${stats.postersCount} | خودکار ${stats.autoFound}`,
     ].join("\n"),
   });
 }
@@ -2377,27 +2100,19 @@ async function handleUpdate(env, update, baseUrl) {
       }
       if (act === "hava") {
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🌤 در حال دریافت هواشناسی..." });
-        try {
-          const w = await getFarsWeatherReport();
-          await tg(cfg, "sendMessage", {
-            chat_id: chatId,
-            text: formatExpandableHtml(w.title, w.lines),
-            parse_mode: "HTML",
-            reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل هواشناسی به پوستر گرافیکی", callback_data: "hgen" } }),
-          });
-        } catch (err) {
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در دریافت هواشناسی: ${err.message}` });
-        }
+        const w = await getFarsWeatherReport();
+        await tg(cfg, "sendMessage", {
+          chat_id: chatId,
+          text: formatExpandableHtml(w.title, w.lines),
+          parse_mode: "HTML",
+          reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل هواشناسی به پوستر گرافیکی", callback_data: "hgen" } }),
+        });
         return;
       }
       if (act === "aqi") {
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🌫 در حال دریافت آلودگی هوا..." });
-        try {
-          const a = await getFarsAqiReport();
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: formatExpandableHtml(a.title, a.lines), parse_mode: "HTML", reply_markup: buildKeyboard({ withBtn: true }) });
-        } catch (err) {
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در دریافت آلودگی هوا: ${err.message}` });
-        }
+        const a = await getFarsAqiReport();
+        await tg(cfg, "sendMessage", { chat_id: chatId, text: formatExpandableHtml(a.title, a.lines), parse_mode: "HTML", reply_markup: buildKeyboard({ withBtn: true }) });
         return;
       }
       if (act === "matrix") {
@@ -2480,25 +2195,21 @@ async function handleUpdate(env, update, baseUrl) {
       }
       if (act === "night") {
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🌙 در حال ساخت جمع‌بندی شبانه..." });
-        try {
-          await runNightlySummary(env, { manual: true });
-        } catch (err) {
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در ساخت جمع‌بندی شبانه: ${err.message}` });
-        }
+        await runNightlySummary(env, { manual: true });
         return;
       }
       return;
     }
 
     if (data.startsWith("askdel:")) {
-      const [, chId, c, b = "1"] = data.split(":");
+      const [, chId, c] = data.split(":");
       await tg(cfg, "editMessageReplyMarkup", {
         chat_id: chatId,
         message_id: messageId,
         reply_markup: {
           inline_keyboard: [
-            [{ text: "🗑 بله، همین الان از کانال پاک کن", callback_data: `dodel:${chId}:${c}:${b}` }],
-            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}:${b}` }],
+            [{ text: "🗑 بله، همین الان از کانال پاک کن", callback_data: `dodel:${chId}:${c}` }],
+            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}` }],
           ],
         },
       });
@@ -2521,14 +2232,14 @@ async function handleUpdate(env, update, baseUrl) {
       return;
     }
     if (data.startsWith("askfix:")) {
-      const [, chId, c, b = "1"] = data.split(":");
+      const [, chId, c] = data.split(":");
       await tg(cfg, "editMessageReplyMarkup", {
         chat_id: chatId,
         message_id: messageId,
         reply_markup: {
           inline_keyboard: [
-            [{ text: "⚠️ بله، برچسب «اصلاحیه / تکذیب» بزن", callback_data: `dofix:${chId}:${c}:${b}` }],
-            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}:${b}` }],
+            [{ text: "⚠️ بله، برچسب «اصلاحیه / تکذیب» بزن", callback_data: `dofix:${chId}:${c}` }],
+            [{ text: "🔙 انصراف", callback_data: `backpub:${chId}:${c}` }],
           ],
         },
       });
@@ -2536,49 +2247,32 @@ async function handleUpdate(env, update, baseUrl) {
       return;
     }
     if (data.startsWith("dofix:")) {
-      const [, chId, c, b = "1"] = data.split(":");
+      const [, chId, c] = data.split(":");
       const isCap = c === "1";
-      const withBtn = b === "1";
       const orig = isCap ? cb.message.caption || "" : cb.message.text || "";
       const prefix = "⚠️ [اصلاحیه / تکذیب شد]\n\n";
-      if (orig.startsWith("⚠️ [اصلاحیه / تکذیب شد]")) {
-        await tg(cfg, "editMessageReplyMarkup", {
-          chat_id: chatId,
-          message_id: messageId,
-          reply_markup: buildPublishedKeyboard(chId, isCap, "⚠️ برچسب اصلاحیه زده شد (ریپلای = ویرایش)", withBtn),
-        });
-        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚠️ این برچسب قبلاً ثبت شده است." });
-        return;
-      }
-      const maxLen = isCap ? 1020 : 4090;
-      const updated = `${prefix}${orig}`.slice(0, maxLen);
-      const editBody = {
+      const updated = orig.startsWith("⚠️") ? orig : `${prefix}${orig}`.slice(0, isCap ? 1020 : 4090);
+      const res = await tg(cfg, isCap ? "editMessageCaption" : "editMessageText", {
         chat_id: cfg.CHANNEL_ID,
         message_id: Number(chId),
         [isCap ? "caption" : "text"]: updated,
-      };
-      if (withBtn) editBody.reply_markup = cfg.CHANNEL_BUTTON;
-      const res = await tg(cfg, isCap ? "editMessageCaption" : "editMessageText", editBody);
+      });
       if (res.ok) {
-        const pubKb = buildPublishedKeyboard(chId, isCap, "⚠️ برچسب اصلاحیه زده شد (ریپلای = ویرایش)", withBtn);
-        await tg(cfg, isCap ? "editMessageCaption" : "editMessageText", {
+        await tg(cfg, "editMessageReplyMarkup", {
           chat_id: chatId,
           message_id: messageId,
-          [isCap ? "caption" : "text"]: updated,
-          reply_markup: pubKb,
+          reply_markup: buildPublishedKeyboard(chId, isCap, "⚠️ برچسب اصلاحیه زده شد (ریپلای = ویرایش)"),
         });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ برچسب اصلاحیه ثبت شد!" });
-      } else {
-        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: `⚠️ خطا: ${res?.description || "ویرایش ناموفق بود"}` });
       }
       return;
     }
     if (data.startsWith("backpub:")) {
-      const [, chId, c, b = "1"] = data.split(":");
+      const [, chId, c] = data.split(":");
       await tg(cfg, "editMessageReplyMarkup", {
         chat_id: chatId,
         message_id: messageId,
-        reply_markup: buildPublishedKeyboard(chId, c === "1", "✅ منتشر شد (ریپلای = ویرایش)", b === "1"),
+        reply_markup: buildPublishedKeyboard(chId, c === "1", "✅ منتشر شد (ریپلای = ویرایش)"),
       });
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
       return;
@@ -2634,7 +2328,6 @@ async function handleUpdate(env, update, baseUrl) {
     }
     if (data.startsWith("do:")) {
       const [, action, bStr] = data.split(":");
-      const withBtn = bStr === "1";
       const postText = cb.message.text || cb.message.caption || "";
       const photoFileId = cb.message.photo?.length ? cb.message.photo[cb.message.photo.length - 1].file_id : null;
       const videoFileId = cb.message.video ? cb.message.video.file_id : null;
@@ -2671,14 +2364,10 @@ async function handleUpdate(env, update, baseUrl) {
           type: photoFileId ? "photo" : videoFileId ? "video" : "text",
           fileId: photoFileId || videoFileId || null,
           text: postText,
-          withBtn,
+          withBtn: bStr === "1",
           retries: 0,
         });
-        const saved = await saveScheduledPosts(env, list);
-        if (!saved) {
-          await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "⚠️ خطا در ذخیره در BOT_KV!" });
-          return;
-        }
+        await saveScheduledPosts(env, list);
         const dayLabel = getScheduleDayLabel(targetTs);
         await tg(cfg, "editMessageReplyMarkup", {
           chat_id: chatId,
@@ -2689,7 +2378,7 @@ async function handleUpdate(env, update, baseUrl) {
         return;
       }
 
-      const rm = withBtn ? cfg.CHANNEL_BUTTON : undefined;
+      const rm = bStr === "1" ? cfg.CHANNEL_BUTTON : undefined;
       const isCap = !cb.message.text && typeof cb.message.caption === "string";
       const silent = action === "pub1";
       const shouldPin = action === "pubpin";
@@ -2700,7 +2389,7 @@ async function handleUpdate(env, update, baseUrl) {
       if (res.ok && res.result?.message_id) {
         stats.published += 1;
         const chId = res.result.message_id;
-        publishedChannelMsgMap.set(messageId, { channelMsgId: chId, isCaption: isCap, withBtn });
+        publishedChannelMsgMap.set(messageId, { channelMsgId: chId, isCaption: isCap });
         if (shouldPin) {
           await tg(cfg, "pinChatMessage", { chat_id: cfg.CHANNEL_ID, message_id: chId });
           await scheduleAutoUnpin(env, chId, 12);
@@ -2723,7 +2412,7 @@ async function handleUpdate(env, update, baseUrl) {
         await tg(cfg, "editMessageReplyMarkup", {
           chat_id: chatId,
           message_id: messageId,
-          reply_markup: buildPublishedKeyboard(chId, isCap, statusLabel, withBtn),
+          reply_markup: buildPublishedKeyboard(chId, isCap, statusLabel),
         });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "✅ منتشر شد!" });
       } else {
@@ -2736,7 +2425,7 @@ async function handleUpdate(env, update, baseUrl) {
       const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر گرافیکی..." });
       const kind = data === "mgen" ? "matrix" : "hava";
-      const posterPageUrl = `${baseUrl}?grid=1&kind=${kind}&t=${utf8ToBase64Url(bodyText.slice(0, 1100))}`;
+      const posterPageUrl = `${baseUrl}?grid=1&kind=${kind}&t=${utf8ToBase64Url(bodyText.slice(0, 1200))}`;
       stats.postersCount += 1;
       const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
       if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
@@ -2765,7 +2454,7 @@ async function handleUpdate(env, update, baseUrl) {
       const [, theme = "glass", cat = "etela"] = data.split(":");
       const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر..." });
-      const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${utf8ToBase64Url(bodyText.slice(0, 950))}`;
+      const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${utf8ToBase64Url(bodyText.slice(0, 1000))}`;
       stats.postersCount += 1;
       const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
       if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
@@ -2948,7 +2637,7 @@ async function handleUpdate(env, update, baseUrl) {
     const ch = textCmd.slice(7).trim().replace(/^@/, "").replace(/^https?:\/\/t\.me\//i, "");
     if (!ch) return;
     const list = await getSourceChannels(env, cfg);
-    if (!list.some((c) => c.toLowerCase() === ch.toLowerCase())) {
+    if (!list.includes(ch)) {
       list.push(ch);
       await saveSourceChannels(env, list);
     }
@@ -2974,14 +2663,13 @@ async function handleUpdate(env, update, baseUrl) {
   }
 
   if (normalizedCmd === "/merge" || normalizedCmd.startsWith("/merge ")) {
-    const parsedCount = Number(normalizedCmd.split(/\s+/)[1]);
-    const countArg = Number.isFinite(parsedCount) && parsedCount >= 2 ? Math.min(Math.floor(parsedCount), 6) : 5;
+    const countArg = Number(normalizedCmd.split(/\s+/)[1]) || 5;
     const buf = await getMergeBuffer(env);
     if (buf.length < 2) {
       await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ حداقل ۲ خبر متنی پشت‌سرهم به ربات بفرست، بعد /merge رو بزن." });
       return;
     }
-    const items = buf.slice(-countArg);
+    const items = buf.slice(-Math.min(countArg, 6));
     const wait = await tg(cfg, "sendMessage", { chat_id: chatId, text: `🧩 در حال ادغام ${items.length} خبر اخیر...` });
     try {
       const mergePrompt = `${getPersianDateContext()}\nتو سردبیر کانال «تعطیلی مدارس شیراز و فارس» هستی. این ${items.length} خبر را ادغام کن و یک اطلاعیه جامع و مرتب با ▪️ بنویس. بدون ** و بدون امضا.\n\n${items.map((t, i) => `--- خبر ${i + 1} ---\n${t}`).join("\n\n")}`;
@@ -3081,11 +2769,7 @@ async function handleUpdate(env, update, baseUrl) {
 
   if (textCmd === "/night") {
     await tg(cfg, "sendMessage", { chat_id: chatId, text: "🌙 در حال آماده‌سازی جمع‌بندی شبانه..." });
-    try {
-      await runNightlySummary(env, { manual: true });
-    } catch (err) {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در جمع‌بندی شبانه: ${err.message}` });
-    }
+    await runNightlySummary(env, { manual: true });
     return;
   }
 
@@ -3102,10 +2786,6 @@ async function handleUpdate(env, update, baseUrl) {
     }
     const idx = Number(m[1]);
     const parsed = parseScheduleDateTime(m[2]);
-    if (parsed?.error === "past_today") {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ این ساعت برای «امروز» گذشته است. ساعت آینده وارد کن یا از «فردا» استفاده کن." });
-      return;
-    }
     if (idx < 1 || idx > list.length || !parsed) {
       await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ شماره پست یا زمان واردشده معتبر نیست." });
       return;
@@ -3117,12 +2797,10 @@ async function handleUpdate(env, update, baseUrl) {
     list[idx - 1].timeStr = timeStr;
     list[idx - 1].tag = "";
     list[idx - 1].retries = 0;
-    const saved = await saveScheduledPosts(env, list);
+    await saveScheduledPosts(env, list);
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
-      text: saved
-        ? `✅ زمان پست شماره ${idx} با موفقیت به ${getScheduleDayLabel(newTargetTs)} ساعت ${timeStr} تغییر کرد!`
-        : "⚠️ خطا در ذخیره تغییرات در BOT_KV.",
+      text: `✅ زمان پست شماره ${idx} با موفقیت به ${getScheduleDayLabel(newTargetTs)} ساعت ${timeStr} تغییر کرد!`,
     });
     return;
   }
@@ -3161,10 +2839,6 @@ async function handleUpdate(env, update, baseUrl) {
       return;
     }
     const parsed = parseScheduleDateTime(match[1]);
-    if (parsed?.error === "past_today") {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ این ساعت برای «امروز» گذشته است. ساعت آینده وارد کن یا از «فردا» استفاده کن." });
-      return;
-    }
     if (!parsed) {
       await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ زمان واردشده معتبر نیست." });
       return;
@@ -3188,12 +2862,10 @@ async function handleUpdate(env, update, baseUrl) {
       withBtn: true,
       retries: 0,
     });
-    const saved = await saveScheduledPosts(env, list);
+    await saveScheduledPosts(env, list);
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
-      text: saved
-        ? `✅ پست برای ${getScheduleDayLabel(targetTs)} ساعت ${timeStr} زمان‌بندی شد!\nتعداد در صف: ${list.length}`
-        : "⚠️ خطا در ذخیره پست زمان‌بندی‌شده در BOT_KV.",
+      text: `✅ پست برای ${getScheduleDayLabel(targetTs)} ساعت ${timeStr} زمان‌بندی شد!\nتعداد در صف: ${list.length}`,
     });
     return;
   }
@@ -3230,27 +2902,19 @@ async function handleUpdate(env, update, baseUrl) {
   }
 
   if (textCmd === "/hava") {
-    try {
-      const w = await getFarsWeatherReport();
-      await tg(cfg, "sendMessage", {
-        chat_id: chatId,
-        text: formatExpandableHtml(w.title, w.lines),
-        parse_mode: "HTML",
-        reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل هواشناسی به پوستر گرافیکی", callback_data: "hgen" } }),
-      });
-    } catch (err) {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در دریافت هواشناسی: ${err.message}` });
-    }
+    const w = await getFarsWeatherReport();
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: formatExpandableHtml(w.title, w.lines),
+      parse_mode: "HTML",
+      reply_markup: buildKeyboard({ withBtn: true, extraTopBtn: { text: "🖼️ تبدیل هواشناسی به پوستر گرافیکی", callback_data: "hgen" } }),
+    });
     return;
   }
 
   if (textCmd === "/aqi") {
-    try {
-      const a = await getFarsAqiReport();
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: formatExpandableHtml(a.title, a.lines), parse_mode: "HTML", reply_markup: buildKeyboard({ withBtn: true }) });
-    } catch (err) {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: `⚠️ خطا در دریافت آلودگی هوا: ${err.message}` });
-    }
+    const a = await getFarsAqiReport();
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: formatExpandableHtml(a.title, a.lines), parse_mode: "HTML", reply_markup: buildKeyboard({ withBtn: true }) });
     return;
   }
 
@@ -3303,17 +2967,15 @@ async function handleUpdate(env, update, baseUrl) {
       let pubInfo = publishedChannelMsgMap.get(repliedId);
       if (!pubInfo) {
         const btnData = msg.reply_to_message.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data || "";
-        const m = btnData.match(/^pubinfo:(\d+):([01])(?::([01]))?$/);
-        if (m) pubInfo = { channelMsgId: Number(m[1]), isCaption: m[2] === "1", withBtn: m[3] !== "0" };
+        const m = btnData.match(/^pubinfo:(\d+):([01])$/);
+        if (m) pubInfo = { channelMsgId: Number(m[1]), isCaption: m[2] === "1" };
       }
       if (pubInfo) {
-        const editBody = {
+        const res = await tg(cfg, pubInfo.isCaption ? "editMessageCaption" : "editMessageText", {
           chat_id: cfg.CHANNEL_ID,
           message_id: pubInfo.channelMsgId,
           [pubInfo.isCaption ? "caption" : "text"]: edited,
-        };
-        if (pubInfo.withBtn !== false) editBody.reply_markup = cfg.CHANNEL_BUTTON;
-        const res = await tg(cfg, pubInfo.isCaption ? "editMessageCaption" : "editMessageText", editBody);
+        });
         await tg(cfg, "sendMessage", { chat_id: chatId, text: res.ok ? "🔄 پست کانال ویرایش شد!" : `⚠️ خطا در ویرایش پست کانال: ${res?.description || ""}` });
       }
       return;
@@ -3391,7 +3053,7 @@ export default {
           return new Response("Bad Request", { status: 400 });
         }
         try {
-          const imgRes = await fetchWithTimeout(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${fp}`, {}, 12000);
+          const imgRes = await fetch(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${fp}`);
           if (!imgRes.ok) return new Response("Not Found", { status: 404 });
           const mime = imgRes.headers.get("content-type") || "";
           if (!mime.startsWith("image/")) return new Response("Unsupported Media Type", { status: 415 });
@@ -3470,4 +3132,3 @@ export default {
     );
   },
 };
-```

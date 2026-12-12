@@ -59,7 +59,7 @@ const stats = {
   autoFound: 0,
 };
 
-// --- ابزارهای عمومی، تبدیل اعداد و پارس ساعت ۲۴ و ۱۲ ساعته ---
+// --- ابزارهای عمومی، تبدیل اعداد و پارس ساعت و تاریخ چندروزه ---
 function toEnglishDigits(str) {
   return String(str || "")
     .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
@@ -98,13 +98,80 @@ function formatDualTime(hour, minute) {
   return `${h24}:${minStr} (${h12}:${minStr} ${ampm})`;
 }
 
-// محاسبه دقیق timestamp هدف با ثانیه صفر (:00) برای جلوگیری از تاخیر یا ارسال زودهنگام
-function computeExactTargetTs(targetH, targetM) {
+// محاسبه دقیق timestamp هدف با ثانیه صفر (:00) و پشتیبانی از تعداد روز دلخواه
+function computeExactTargetTs(targetH, targetM, daysOffset = null) {
   const nowFloorMin = Math.floor(Date.now() / 60000) * 60000;
   const { hour: nowH, minute: nowM } = getTehranTimeParts(new Date(nowFloorMin));
   let diffMins = targetH * 60 + targetM - (nowH * 60 + nowM);
-  if (diffMins <= 0) diffMins += 24 * 60;
+  if (daysOffset !== null) {
+    diffMins += daysOffset * 24 * 60;
+    if (diffMins <= 0) diffMins += 24 * 60;
+  } else {
+    if (diffMins <= 0) diffMins += 24 * 60;
+  }
   return nowFloorMin + diffMins * 60 * 1000;
+}
+
+function getTehranWeekdayIndex(date = new Date()) {
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", weekday: "short" }).format(date);
+  return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[wd] ?? 0;
+}
+
+function parseScheduleDateTime(input) {
+  const clean = toEnglishDigits(input).trim().replace(/\u200c/g, " ");
+  let daysOffset = null;
+  let timePart = clean;
+
+  const plusMatch = clean.match(/^\+(\d{1,2})\s+(.+)$/);
+  if (plusMatch) {
+    daysOffset = Number(plusMatch[1]);
+    timePart = plusMatch[2].trim();
+  } else if (/^امروز\s+/.test(clean)) {
+    daysOffset = 0;
+    timePart = clean.replace(/^امروز\s+/, "").trim();
+  } else if (/^فردا\s+/.test(clean)) {
+    daysOffset = 1;
+    timePart = clean.replace(/^فردا\s+/, "").trim();
+  } else if (/^پس\s*فردا\s+/.test(clean)) {
+    daysOffset = 2;
+    timePart = clean.replace(/^پس\s*فردا\s+/, "").trim();
+  } else {
+    const weekdayPatterns = [
+      { re: /^یک\s*شنبه\s+/, idx: 0 },
+      { re: /^دو\s*شنبه\s+/, idx: 1 },
+      { re: /^سه\s*شنبه\s+/, idx: 2 },
+      { re: /^چهار\s*شنبه\s+/, idx: 3 },
+      { re: /^پنج\s*شنبه\s+/, idx: 4 },
+      { re: /^جمعه\s+/, idx: 5 },
+      { re: /^شنبه\s+/, idx: 6 },
+    ];
+    for (const wp of weekdayPatterns) {
+      if (wp.re.test(clean)) {
+        timePart = clean.replace(wp.re, "").trim();
+        const parsedTime = parseUserTime(timePart);
+        if (!parsedTime) return null;
+        const curWd = getTehranWeekdayIndex();
+        let diffDays = (wp.idx - curWd + 7) % 7;
+        const { hour: nowH, minute: nowM } = getTehranTimeParts();
+        if (diffDays === 0 && parsedTime.hour * 60 + parsedTime.minute <= nowH * 60 + nowM) {
+          diffDays = 7;
+        }
+        return {
+          hour: parsedTime.hour,
+          minute: parsedTime.minute,
+          targetTs: computeExactTargetTs(parsedTime.hour, parsedTime.minute, diffDays),
+        };
+      }
+    }
+  }
+
+  const parsedTime = parseUserTime(timePart);
+  if (!parsedTime) return null;
+  return {
+    hour: parsedTime.hour,
+    minute: parsedTime.minute,
+    targetTs: computeExactTargetTs(parsedTime.hour, parsedTime.minute, daysOffset),
+  };
 }
 
 function sleepMs(ms) {
@@ -202,7 +269,12 @@ function getScheduleDayLabel(targetTs) {
   if (targetKey === todayKey) return "امروز";
   const tomorrowKey = getTehranTimeParts(new Date(Date.now() + 86400 * 1000)).dateKey;
   if (targetKey === tomorrowKey) return "فردا";
-  return targetKey;
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Tehran",
+  }).format(new Date(targetTs));
 }
 
 function getPersianDateContext() {
@@ -1159,7 +1231,7 @@ async function extractClosureTextFromImageUrl(env, imageUrl) {
 }
 
 // --- پایش خودکار کانال‌های تلگرام + خبرگزاری‌های رسمی (RSS) ---
-async function fetchOwnChannelRecentTexts(cfg, limit = 20) {
+async function fetchOwnChannelRecentTexts(cfg, limit = 20, { onlyToday = false } = {}) {
   const ownUser = cfg.CHANNEL_ID.replace(/^@/, "").trim();
   if (!ownUser || /^-?\d+$/.test(ownUser)) return [];
   try {
@@ -1167,8 +1239,16 @@ async function fetchOwnChannelRecentTexts(cfg, limit = 20) {
     if (!res.ok) return [];
     const html = await res.text();
     const blocks = html.split("tgme_widget_message_wrap").slice(1);
+    const todayKey = onlyToday ? getTehranTimeParts(new Date()).dateKey : null;
     const texts = [];
     for (const block of blocks) {
+      if (onlyToday) {
+        const timeMatch = block.match(/datetime="([^"]+)"/);
+        if (!timeMatch) continue;
+        const postDate = new Date(timeMatch[1]);
+        if (isNaN(postDate.getTime())) continue;
+        if (getTehranTimeParts(postDate).dateKey !== todayKey) continue;
+      }
       const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
       if (!textMatch) continue;
       const rawText = decodeHtmlEntities(textMatch[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trim();
@@ -1443,10 +1523,15 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
         await addClosureHistory(env, result.text);
         await addDailyArchive(env, cfg, pubRes.result?.message_id, result.text);
         await trackNewsWave(env);
-        await publishToBale(cfg, { text: finalPost });
+        const baleRes = await publishToBale(cfg, { text: finalPost });
+        const targetLabel = baleRes.ok
+          ? "در تلگرام و بله"
+          : baleRes.skipped
+            ? "در تلگرام"
+            : "در تلگرام (⚠️ ارسال به بله ناموفق بود)";
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `🌙 [پایش خودکار حالت خواب | ${trustBadge}]\nخبر رسمی از ${post.sourceLabel} مستقیم در تلگرام و بله منتشر شد:\n\n${result.text.slice(0, 300)}...`,
+          text: `🌙 [پایش خودکار حالت خواب | ${trustBadge}]\nخبر رسمی از ${post.sourceLabel} مستقیم ${targetLabel} منتشر شد:\n\n${result.text.slice(0, 300)}...`,
         });
       }
     } else {
@@ -1488,7 +1573,7 @@ function formatSchedulesListText(list) {
     const retryNote = it.retries ? ` (تلاش مجدد ${it.retries})` : "";
     return `${i + 1}. 📅 ${dayLabel} ساعت ${displayTime}${tag}${retryNote}\n   📝 ${it.type} | ${stripSignature(it.text).slice(0, 45)}...`;
   });
-  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت: /reschedule شماره 19:30 یا 7:30 PM\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
+  return `⏰ صف پست‌های زمان‌بندی‌شده (${list.length} مورد):\n\n${lines.join("\n")}\n\nتغییر ساعت/روز: /reschedule شماره +3 19:30 یا سه‌شنبه 20:00\nحذف یک مورد: /unschedule شماره\nپاک کردن کل صف: /clear_schedules`;
 }
 
 async function processScheduledPosts(env) {
@@ -1589,38 +1674,38 @@ async function processScheduledPosts(env) {
 // --- جدول خودکار وضعیت شهرهای فارس (/matrix) ---
 async function generateCityMatrix(env) {
   const cfg = getConfig(env);
-  const ownPosts = await fetchOwnChannelRecentTexts(cfg, 12);
-  const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "اطلاعیه‌ای ثبت نشده است.";
+  const ownPosts = await fetchOwnChannelRecentTexts(cfg, 12, { onlyToday: true });
+  const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "اطلاعیه‌ای برای امروز ثبت نشده است.";
 
   const prompt = `${getPersianDateContext()}
 بر اساس آخرین اطلاعیه‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک «جدول و لیست جمع‌بندی وضعیت شهرهای استان فارس» بساز:
 - خط اول تیتر: 📅 جدول وضعیت مدارس شهرهای استان فارس
 - بعد از یک خط خالی، برای هر شهری که در اطلاعیه‌ها اسمش آمده (و شیراز در اولویت اول)، در یک خط مرتب با ▪️ بنویس:
   ▪️ نام شهر: وضعیت (🔴 غیرحضوری / 🟢 حضوری / 🟡 تغییر ساعت) | مقاطع تحصیلی
-- اگر هیچ تعطیلی اعلام نشده، خیلی کوتاه بنویس همه شهرهای استان فارس طبق روال عادی حضوری هستند.
+- اگر هیچ اطلاعیه تعطیلی برای امروز ثبت نشده، خیلی کوتاه بنویس تا این لحظه اطلاعیه رسمی مبنی بر تعطیلی مدارس استان فارس صادر نشده است.
 - بدون ** و بدون امضا.
 
-آخرین اطلاعیه‌ها:
+آخرین اطلاعیه‌های امروز:
 ${postsBlock}`;
 
   const out = cleanText(await callGemini(env, [{ text: prompt }], 0.15));
   return formatStyledNewsHtml(out, 4090);
 }
 
-// --- جمع‌بندی شبانه وضعیت مدارس (ساعت ۲۲) ---
+// --- جمع‌بندی شبانه وضعیت مدارس (ساعت ۲۲ - فقط پست‌های امروز) ---
 async function runNightlySummary(env, { manual = false } = {}) {
   const cfg = getConfig(env);
-  const ownPosts = await fetchOwnChannelRecentTexts(cfg, 10);
-  const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "پستی ثبت نشده است.";
+  const ownPosts = await fetchOwnChannelRecentTexts(cfg, 10, { onlyToday: true });
+  const postsBlock = ownPosts.length > 0 ? ownPosts.map((p, i) => `${i + 1}. ${p}`).join("\n---\n") : "امروز پستی ثبت نشده است.";
 
   const prompt = `${getPersianDateContext()}
 بر اساس آخرین پست‌های امروز کانال «تعطیلی مدارس شیراز و فارس»، یک پیام کوتاه و رسمی «جمع‌بندی شبانه وضعیت مدارس برای فردا» بنویس:
 - با توجه به تاریخ دقیق امروز، نام روز فردا را درست بنویس.
-- اگر در پست‌های اخیر تعطیلی یا غیرحضوری شدن برای فردا اعلام شده، خلاصه دقیق شهرها و مقاطع را بنویس.
-- اگر هیچ تصمیم قطعی برای تعطیلی فردا اعلام نشده، بنویس که تا این لحظه اطلاعیه‌ای مبنی بر تعطیلی صادر نشده و مدارس فردا طبق روال عادی دایر هستند.
+- اگر در پست‌های امروز تعطیلی یا غیرحضوری شدن برای فردا اعلام شده، خلاصه دقیق شهرها و مقاطع را بنویس.
+- اگر هیچ تصمیم قطعی برای تعطیلی فردا در پست‌های امروز اعلام نشده، هرگز ادعای قطعی دایر بودن مدارس نکن؛ فقط بنویس که تا این لحظه اطلاعیه رسمی مبنی بر تعطیلی یا غیرحضوری شدن مدارس استان فارس برای فردا صادر نشده است و در صورت اعلام هرگونه تصمیم جدید، بلافاصله اطلاع‌رسانی خواهد شد.
 - با تیتر «🌙 جمع‌بندی شبانه وضعیت مدارس فارس» شروع کن. بدون ** و بدون امضا.
 
-آخرین پست‌های کانال:
+پست‌های امروز کانال:
 ${postsBlock}`;
 
   const summary = cleanText(await callGemini(env, [{ text: prompt }], 0.2));
@@ -1636,8 +1721,13 @@ ${postsBlock}`;
     });
     if (res.ok) {
       await addDailyArchive(env, cfg, res.result?.message_id, summary);
-      await publishToBale(cfg, { text: finalPost });
-      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: "🌙 جمع‌بندی شبانه ساعت ۲۲ خودکار در کانال منتشر شد." });
+      const baleRes = await publishToBale(cfg, { text: finalPost });
+      const targetLabel = baleRes.ok
+        ? "در تلگرام و بله"
+        : baleRes.skipped
+          ? "در تلگرام"
+          : "در تلگرام (⚠️ ارسال به بله ناموفق بود)";
+      await tg(cfg, "sendMessage", { chat_id: cfg.ADMIN_ID, text: `🌙 جمع‌بندی شبانه ساعت ۲۲ خودکار ${targetLabel} منتشر شد.` });
       return true;
     }
     return false;
@@ -2088,7 +2178,7 @@ async function handleUpdate(env, update, baseUrl) {
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id });
         const list = await getScheduledPosts(env);
         if (list.length === 0) {
-          await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست.\n(روی پست ریپلای کن و بنویس: /schedule 19:30 یا /schedule 7:30 PM)" });
+          await tg(cfg, "sendMessage", { chat_id: chatId, text: "📭 هیچ پست زمان‌بندی‌شده‌ای در صف نیست.\n(روی پست ریپلای کن و بنویس: /schedule 19:30 یا /schedule +3 19:30 یا /schedule سه‌شنبه 20:00)" });
           return;
         }
         await tg(cfg, "sendMessage", { chat_id: chatId, text: formatSchedulesListText(list) });
@@ -2683,25 +2773,24 @@ async function handleUpdate(env, update, baseUrl) {
     return;
   }
 
-  // --- تغییر ساعت پست زمان‌بندی‌شده (۲۴ ساعته و ۱۲ ساعته AM/PM با ثانیه صفر) ---
+  // --- تغییر ساعت/روز پست زمان‌بندی‌شده (پشتیبانی از چندروزه + ساعت ۲۴ و ۱۲ ساعته) ---
   if (normalizedCmd.startsWith("/reschedule")) {
     const m = normalizedCmd.match(/^\/reschedule\s+(\d+)\s+(.+)$/i);
     const list = await getScheduledPosts(env);
     if (!m) {
       await tg(cfg, "sendMessage", {
         chat_id: chatId,
-        text: "⏰ راهنمای تغییر ساعت:\n/reschedule شماره ساعت\nمثال ۲۴ساعته: /reschedule 1 19:30\nمثال ۱۲ساعته: /reschedule 1 7:30 PM",
+        text: "⏰ راهنمای تغییر زمان:\n/reschedule شماره [روز] ساعت\nمثال: /reschedule 1 19:30\nمثال چندروزه: /reschedule 1 +3 19:30 یا /reschedule 1 سه‌شنبه 20:00",
       });
       return;
     }
     const idx = Number(m[1]);
-    const parsed = parseUserTime(m[2]);
+    const parsed = parseScheduleDateTime(m[2]);
     if (idx < 1 || idx > list.length || !parsed) {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ شماره پست یا ساعت واردشده معتبر نیست." });
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ شماره پست یا زمان واردشده معتبر نیست." });
       return;
     }
-    const { hour: targetH, minute: targetM } = parsed;
-    const newTargetTs = computeExactTargetTs(targetH, targetM);
+    const { hour: targetH, minute: targetM, targetTs: newTargetTs } = parsed;
     const timeStr = formatDualTime(targetH, targetM);
 
     list[idx - 1].targetTs = newTargetTs;
@@ -2711,7 +2800,7 @@ async function handleUpdate(env, update, baseUrl) {
     await saveScheduledPosts(env, list);
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
-      text: `✅ ساعت پست شماره ${idx} با موفقیت به ${getScheduleDayLabel(newTargetTs)} ساعت ${timeStr} تغییر کرد!`,
+      text: `✅ زمان پست شماره ${idx} با موفقیت به ${getScheduleDayLabel(newTargetTs)} ساعت ${timeStr} تغییر کرد!`,
     });
     return;
   }
@@ -2735,7 +2824,7 @@ async function handleUpdate(env, update, baseUrl) {
     return;
   }
 
-  // --- زمان‌بندی جدید (۲۴ ساعته و ۱۲ ساعته AM/PM با ثانیه صفر) ---
+  // --- زمان‌بندی جدید (پشتیبانی از +N روز، فردا/پس‌فردا، روز هفته و ساعت ۲۴/۱۲ ساعته) ---
   if (normalizedCmd.startsWith("/schedule")) {
     if (!env.BOT_KV) {
       await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ برای زمان‌بندی باید BOT_KV متصل باشد." });
@@ -2745,17 +2834,16 @@ async function handleUpdate(env, update, baseUrl) {
     if (!match || !msg.reply_to_message) {
       await tg(cfg, "sendMessage", {
         chat_id: chatId,
-        text: "⏰ راهنمای زمان‌بندی:\nروی متن، عکس یا ویدیو ریپلای کن و بنویس:\n/schedule 19:30 یا /schedule 7:30 PM",
+        text: "⏰ راهنمای زمان‌بندی:\nروی متن، عکس یا ویدیو ریپلای کن و بنویس:\n• /schedule 19:30 یا /schedule 7:30 PM\n• /schedule +3 19:30 (۳ روز بعد)\n• /schedule فردا 08:00 یا /schedule پس‌فردا 10:00\n• /schedule سه‌شنبه 20:30",
       });
       return;
     }
-    const parsed = parseUserTime(match[1]);
+    const parsed = parseScheduleDateTime(match[1]);
     if (!parsed) {
-      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ ساعت واردشده معتبر نیست." });
+      await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ زمان واردشده معتبر نیست." });
       return;
     }
-    const { hour: targetH, minute: targetM } = parsed;
-    const targetTs = computeExactTargetTs(targetH, targetM);
+    const { hour: targetH, minute: targetM, targetTs } = parsed;
     const timeStr = formatDualTime(targetH, targetM);
 
     const rep = msg.reply_to_message;

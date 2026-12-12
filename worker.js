@@ -121,6 +121,18 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
+async function signWatermarkUrl(secret, fp, exp) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${fp}:${exp}`));
+  return arrayBufferToBase64(sigBuf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 async function handleUnauthorizedAccess(env, cfg, fromUser, actionDesc = "") {
   if (!fromUser || !fromUser.id) return;
   const uid = String(fromUser.id);
@@ -1366,7 +1378,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
         ocrText = await extractClosureTextFromImageUrl(env, post.photoUrl);
       } catch (e) {
         console.error("Auto OCR error:", e);
-        continue; // خطای موقت: ثبت نمی‌شود تا در نوبت بعدی دوباره تلاش شود
+        continue;
       }
       if (!ocrText || ocrText.length < 20) {
         await markPostAsHandled(env, post.postId, "");
@@ -1406,16 +1418,14 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
       result = await verifyAndRewriteAutoNews(env, post.text, ownRecentPosts);
     } catch (e) {
       console.error("Auto Gemini verify error:", e);
-      continue; // خطای موقت جمینای: خبر ثبت نمی‌شود تا در نوبت بعدی دوباره بررسی شود
+      continue;
     }
 
-    // ثبت متن اصلی منبع با شناسه پست (برای تشخیص دقیق اصلاحیه‌های بعدی)
     await markPostAsHandled(env, post.postId, post.text);
     if (!result) continue;
 
     foundCount += 1;
     stats.autoFound += 1;
-    // ثبت هش متن بازنویسی‌شده بدون بازنویسی روی post_norm شناسه اصلی
     await markPostAsHandled(env, null, result.text);
     ownRecentPosts.push(result.text.slice(0, 350));
 
@@ -1451,7 +1461,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   return { checkedCount, foundCount, channels: sourceChannels.length, rssCount: RSS_FEEDS.length };
 }
 
-// --- زمان‌بندی پست‌ها (ساعت دقیق با ثانیه صفر + تلاش مجدد ۱۰ ثانیه‌ای + ۵ نوبت) ---
+// --- زمان‌بندی پست‌ها (قفل اجرایی ضدتکرار + حذف پس از ارسال موفق + ۵ نوبت تلاش مجدد) ---
 async function getScheduledPosts(env) {
   if (!env.BOT_KV) return [];
   try {
@@ -1483,88 +1493,97 @@ function formatSchedulesListText(list) {
 
 async function processScheduledPosts(env) {
   if (!env.BOT_KV) return { sent: 0, failed: 0 };
-  const cfg = getConfig(env);
-  const list = await getScheduledPosts(env);
-  if (list.length === 0) return { sent: 0, failed: 0 };
 
-  const now = Date.now();
-  const due = list.filter((it) => Number(it.targetTs) <= now).sort((a, b) => a.targetTs - b.targetTs);
-  const remaining = list.filter((it) => Number(it.targetTs) > now);
-
-  if (due.length === 0) return { sent: 0, failed: 0 };
-
-  await saveScheduledPosts(env, remaining);
+  const lockKey = "sched_exec_lock";
+  const existingLock = await env.BOT_KV.get(lockKey);
+  if (existingLock) return { sent: 0, failed: 0, locked: true };
+  await env.BOT_KV.put(lockKey, String(Date.now()), { expirationTtl: 60 });
 
   let sent = 0;
   let failed = 0;
-  const retryQueue = [];
 
-  const sendItemOnce = async (item) => {
-    const rm = item.withBtn ? cfg.CHANNEL_BUTTON : undefined;
-    const safeCaption = (item.text || "").slice(0, 1020);
-    const safeText = (item.text || "").slice(0, 4090);
-    if (item.type === "photo" && item.fileId) {
-      return tg(cfg, "sendPhoto", { chat_id: cfg.CHANNEL_ID, photo: item.fileId, caption: safeCaption, reply_markup: rm });
-    }
-    if (item.type === "video" && item.fileId) {
-      return tg(cfg, "sendVideo", { chat_id: cfg.CHANNEL_ID, video: item.fileId, caption: safeCaption, reply_markup: rm });
-    }
-    return tg(cfg, "sendMessage", { chat_id: cfg.CHANNEL_ID, text: safeText, disable_web_page_preview: true, reply_markup: rm });
-  };
+  try {
+    const cfg = getConfig(env);
+    const list = await getScheduledPosts(env);
+    if (list.length === 0) return { sent: 0, failed: 0 };
 
-  for (let i = 0; i < due.length; i++) {
-    const item = due[i];
-    let res = { ok: false, description: "خطای ناشناخته" };
+    const now = Date.now();
+    const due = list.filter((it) => Number(it.targetTs) <= now).sort((a, b) => a.targetTs - b.targetTs);
+    if (due.length === 0) return { sent: 0, failed: 0 };
 
-    try {
-      res = await sendItemOnce(item);
-      if (!res?.ok) {
-        await sleepMs(10000);
-        res = await sendItemOnce(item);
+    const sendItemOnce = async (item) => {
+      const rm = item.withBtn ? cfg.CHANNEL_BUTTON : undefined;
+      const safeCaption = (item.text || "").slice(0, 1020);
+      const safeText = (item.text || "").slice(0, 4090);
+      if (item.type === "photo" && item.fileId) {
+        return tg(cfg, "sendPhoto", { chat_id: cfg.CHANNEL_ID, photo: item.fileId, caption: safeCaption, reply_markup: rm });
       }
-    } catch (err) {
-      res = { ok: false, description: err?.message || "خطای غیرمنتظره" };
-    }
+      if (item.type === "video" && item.fileId) {
+        return tg(cfg, "sendVideo", { chat_id: cfg.CHANNEL_ID, video: item.fileId, caption: safeCaption, reply_markup: rm });
+      }
+      return tg(cfg, "sendMessage", { chat_id: cfg.CHANNEL_ID, text: safeText, disable_web_page_preview: true, reply_markup: rm });
+    };
 
-    if (res?.ok) {
-      sent += 1;
-      stats.published += 1;
-      await addClosureHistory(env, item.text);
-      await addDailyArchive(env, cfg, res.result?.message_id, item.text);
-      await markPostAsHandled(env, null, item.text);
-      await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
-      const retryBadge = item.retries ? ` (پس از ${item.retries} نوبت تلاش مجدد)` : "";
-      await tg(cfg, "sendMessage", {
-        chat_id: cfg.ADMIN_ID,
-        text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr}${retryBadge} با موفقیت در کانال منتشر شد!`,
-      });
-    } else {
-      failed += 1;
-      const nextRetry = (item.retries || 0) + 1;
-      const errMsg = res?.description || "خطای نامشخص از تلگرام";
-      if (nextRetry < 5) {
-        retryQueue.push({ ...item, retries: nextRetry, targetTs: Date.now() });
+    for (let i = 0; i < due.length; i++) {
+      const item = due[i];
+      let res = { ok: false, description: "خطای ناشناخته" };
+
+      try {
+        res = await sendItemOnce(item);
+        if (!res?.ok) {
+          await sleepMs(10000);
+          res = await sendItemOnce(item);
+        }
+      } catch (err) {
+        res = { ok: false, description: err?.message || "خطای غیرمنتظره" };
+      }
+
+      if (res?.ok) {
+        const latest = await getScheduledPosts(env);
+        await saveScheduledPosts(env, latest.filter((x) => x.id !== item.id));
+
+        sent += 1;
+        stats.published += 1;
+        await addClosureHistory(env, item.text);
+        await addDailyArchive(env, cfg, res.result?.message_id, item.text);
+        await markPostAsHandled(env, null, item.text);
+        await publishToBale(cfg, { text: item.text, photoFileId: item.type === "photo" ? item.fileId : null });
+        const retryBadge = item.retries ? ` (پس از ${item.retries} نوبت تلاش مجدد)` : "";
         await tg(cfg, "sendMessage", {
           chat_id: cfg.ADMIN_ID,
-          text: `⏳ نتونستیم پست ساعت ${item.timeStr} رو تو این نوبت بفرستیم (نوبت ${nextRetry} از ۵).\n📌 علت: ${errMsg}\n🔄 تو نوبت بعدی دوباره چکش می‌کنیم و می‌فرستیمش!`,
+          text: `⏰ پست زمان‌بندی‌شده ساعت ${item.timeStr}${retryBadge} با موفقیت در کانال منتشر شد!`,
         });
       } else {
-        await tg(cfg, "sendMessage", {
-          chat_id: cfg.ADMIN_ID,
-          text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۵ نوبت ارسال نشد و از صف حذف شد.\n📌 علت: ${errMsg}\n📝 پیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
-        });
+        failed += 1;
+        const nextRetry = (item.retries || 0) + 1;
+        const errMsg = res?.description || "خطای نامشخص از تلگرام";
+        const latest = await getScheduledPosts(env);
+
+        if (nextRetry < 5) {
+          const updated = latest.map((x) =>
+            x.id === item.id ? { ...x, retries: nextRetry, targetTs: Date.now() + 60000 } : x
+          );
+          await saveScheduledPosts(env, updated);
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `⏳ نتونستیم پست ساعت ${item.timeStr} رو تو این نوبت بفرستیم (نوبت ${nextRetry} از ۵).\n📌 علت: ${errMsg}\n🔄 تو نوبت بعدی دوباره چکش می‌کنیم و می‌فرستیمش!`,
+          });
+        } else {
+          await saveScheduledPosts(env, latest.filter((x) => x.id !== item.id));
+          await tg(cfg, "sendMessage", {
+            chat_id: cfg.ADMIN_ID,
+            text: `❌ پست زمان‌بندی‌شده ساعت ${item.timeStr} بعد از ۵ نوبت ارسال نشد و از صف حذف شد.\n📌 علت: ${errMsg}\n📝 پیش‌نمایش: ${stripSignature(item.text).slice(0, 80)}`,
+          });
+        }
       }
+
+      if (i < due.length - 1) await sleepMs(1200);
     }
 
-    if (i < due.length - 1) await sleepMs(1200);
+    return { sent, failed };
+  } finally {
+    await env.BOT_KV.delete(lockKey).catch(() => {});
   }
-
-  if (retryQueue.length > 0) {
-    const latest = await getScheduledPosts(env);
-    await saveScheduledPosts(env, [...latest, ...retryQueue]);
-  }
-
-  return { sent, failed };
 }
 
 // --- جدول خودکار وضعیت شهرهای فارس (/matrix) ---
@@ -2329,7 +2348,10 @@ async function handleUpdate(env, update, baseUrl) {
         const bestPhoto = cb.message.photo[cb.message.photo.length - 1];
         const fileInfo = await tg(cfg, "getFile", { file_id: bestPhoto.file_id });
         if (!fileInfo.ok || !fileInfo.result?.file_path) throw new Error("خطا در دریافت عکس");
-        const wmUrl = `${baseUrl}?wm=1&fp=${encodeURIComponent(fileInfo.result.file_path)}`;
+        const fp = fileInfo.result.file_path;
+        const exp = Date.now() + 5 * 60 * 1000;
+        const sig = await signWatermarkUrl(cfg.WEBHOOK_SECRET, fp, exp);
+        const wmUrl = `${baseUrl}?wm=1&fp=${encodeURIComponent(fp)}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
         const caption = cb.message.caption || SIGNATURE;
         const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, wmUrl, caption, buildKeyboard({ withBtn: true, isPhoto: true }));
         if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر واترمارک شلوغ است، دوباره بزن." });
@@ -2930,15 +2952,29 @@ export default {
       }
       if (url.searchParams.get("wm") === "1" && url.searchParams.get("fp")) {
         const fp = url.searchParams.get("fp") || "";
+        const exp = Number(url.searchParams.get("exp") || "0");
+        const sig = url.searchParams.get("sig") || "";
+        if (!cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const expectedSig = await signWatermarkUrl(cfg.WEBHOOK_SECRET, fp, exp);
+        if (!timingSafeEqual(sig, expectedSig)) {
+          return new Response("Forbidden", { status: 403 });
+        }
         if (!/^[a-zA-Z0-9_.\-\/]+$/.test(fp) || fp.includes("..")) {
           return new Response("Bad Request", { status: 400 });
         }
         try {
           const imgRes = await fetch(`https://api.telegram.org/file/bot${cfg.BOT_TOKEN}/${fp}`);
           if (!imgRes.ok) return new Response("Not Found", { status: 404 });
-          const mime = imgRes.headers.get("content-type") || "image/jpeg";
-          const b64 = arrayBufferToBase64(await imgRes.arrayBuffer());
-          const photoDataUri = `data:${mime};base64,${b64}`;
+          const mime = imgRes.headers.get("content-type") || "";
+          if (!mime.startsWith("image/")) return new Response("Unsupported Media Type", { status: 415 });
+          const contentLen = Number(imgRes.headers.get("content-length") || "0");
+          if (contentLen > 5 * 1024 * 1024) return new Response("Payload Too Large", { status: 413 });
+          const ab = await imgRes.arrayBuffer();
+          if (ab.byteLength > 5 * 1024 * 1024) return new Response("Payload Too Large", { status: 413 });
+          const b64 = arrayBufferToBase64(ab);
+          const photoDataUri = `data:${mime.split(";")[0]};base64,${b64}`;
           return new Response(renderWatermarkHtml(cfg.LOGO_URL, photoDataUri), {
             headers: { "Content-Type": "text/html; charset=utf-8" },
           });

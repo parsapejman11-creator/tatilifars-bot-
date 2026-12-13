@@ -459,6 +459,44 @@ async function getChannelMemberCount(cfg) {
   return null;
 }
 
+// --- اجرای کارت ۳ روزه هواشناسی شیراز از طریق GitHub Actions ---
+async function triggerIrimoWorkflow(env, cfg, chatId) {
+  if (!env.GITHUB_TOKEN) {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "⚠️ متغیر GITHUB_TOKEN در کلودفلر ثبت نشده است.",
+    });
+    return;
+  }
+  try {
+    const ghRes = await fetch(
+      "https://api.github.com/repos/parsapejman11-creator/tatilifars-bot-/actions/workflows/irimo.yml/dispatches",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          Accept: "application/vnd.github+json",
+          "User-Agent": "TatiliFars-Bot",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+      }
+    );
+
+    const msg =
+      ghRes.status === 204
+        ? "⏳ دستور ساخت کارت ۳ روزه هوای شیراز ارسال شد! حدود ۴۰ تا ۶۰ ثانیه دیگه عکس و کپشن برات میاد."
+        : `❌ خطا در اتصال به گیت‌هاب (کد ${ghRes.status})`;
+
+    await tg(cfg, "sendMessage", { chat_id: chatId, text: msg });
+  } catch (err) {
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `⚠️ خطا در ارسال درخواست به گیت‌هاب: ${err.message}`,
+    });
+  }
+}
+
 // --- بکاپ از تنظیمات (/backup) ---
 async function sendBackupDocument(env, cfg, chatId) {
   const { dateKey } = getTehranTimeParts();
@@ -1040,6 +1078,9 @@ async function buildAdminPanel(env) {
       [
         { text: "🌤 هواشناسی فارس", callback_data: "pan:hava" },
         { text: "🌫 آلودگی هوا", callback_data: "pan:aqi" },
+      ],
+      [
+        { text: "🌦 کارت ۳ روزه شیراز", callback_data: "pan:irimo" },
       ],
       [
         { text: "📅 جدول شهرها", callback_data: "pan:matrix" },
@@ -1984,6 +2025,7 @@ async function sendStatusReport(env, cfg, chatId) {
       `👥 اعضای فعلی کانال: ${typeof memberCount === "number" ? memberCount.toLocaleString("en-US") : "نامشخص"}`,
       `🤖 مدل فعال: ${AVAILABLE_MODELS[modelKey].id}`,
       `🛡 کلید امنیتی Webhook: ${cfg.WEBHOOK_SECRET ? "فعال ✅" : "تنظیم نشده ⚠️"}`,
+      `🌦 اتصال کارت ۳ روزه گیت‌هاب: ${env.GITHUB_TOKEN ? "متصل ✅" : "تنظیم نشده ⚠️"}`,
       `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
       `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
       `🤫 ساعات بی‌خبری (۱ تا ۵:۳۰): ${isQuietHours() ? "در حال استراحت" : "فعال"}`,
@@ -2048,6 +2090,11 @@ async function handleUpdate(env, update, baseUrl) {
         const panel = await buildAdminPanel(env);
         await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: next ? "🚨 حالت اضطراری روشن شد" : "✅ حالت اضطراری خاموش شد" });
+        return;
+      }
+      if (act === "irimo") {
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🌦 در حال ارسال دستور ساخت کارت..." });
+        await triggerIrimoWorkflow(env, cfg, chatId);
         return;
       }
       if (act === "backup") {
@@ -2591,6 +2638,11 @@ async function handleUpdate(env, update, baseUrl) {
   if (textCmd === "/panel" || textCmd === "/start") {
     const panel = await buildAdminPanel(env);
     await tg(cfg, "sendMessage", { chat_id: chatId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+    return;
+  }
+
+  if (textCmd === "/irimo") {
+    await triggerIrimoWorkflow(env, cfg, chatId);
     return;
   }
 

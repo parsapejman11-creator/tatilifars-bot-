@@ -12,137 +12,153 @@ const toFaDigits = (val) =>
   String(val).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
 function getWeatherInfo(code) {
-  if (code === 0) return { label: 'آفتابی و صاف', icon: 'sun' };
-  if (code === 1 || code === 2) return { label: 'کمی تا قسمتی ابری', icon: 'partly' };
-  if (code === 3) return { label: 'ابری', icon: 'cloud' };
-  if (code === 45 || code === 48) return { label: 'مه‌آلود و غبارآلود', icon: 'fog' };
-  if ([51, 53, 55, 56, 57].includes(code)) return { label: 'نم‌نم باران', icon: 'drizzle' };
-  if ([61, 63, 80, 81].includes(code)) return { label: 'بارانی', icon: 'rain' };
-  if ([65, 66, 67, 82].includes(code)) return { label: 'بارش شدید باران', icon: 'heavy-rain' };
-  if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'برفی', icon: 'snow' };
-  if ([95, 96, 99].includes(code)) return { label: 'رگبار و رعدوبرق', icon: 'storm' };
-  return { label: 'نیمه‌ابری', icon: 'partly' };
+  if (code === 0) return { label: 'آفتابی و صاف', emoji: '☀️', icon: 'sun', glow: 'rgba(251,191,36,0.32)' };
+  if (code === 1 || code === 2) return { label: 'کمی تا نیمه‌ابری', emoji: '⛅', icon: 'partly', glow: 'rgba(251,191,36,0.22)' };
+  if (code === 3) return { label: 'ابری', emoji: '☁️', icon: 'cloud', glow: 'rgba(148,163,184,0.25)' };
+  if (code === 45 || code === 48) return { label: 'مه‌آلود و غبارآلود', emoji: '🌫', icon: 'fog', glow: 'rgba(148,163,184,0.22)' };
+  if ([51, 53, 55, 56, 57].includes(code)) return { label: 'نم‌نم باران', emoji: '🌦', icon: 'drizzle', glow: 'rgba(56,189,248,0.28)' };
+  if ([61, 63, 80, 81].includes(code)) return { label: 'بارانی', emoji: '🌧', icon: 'rain', glow: 'rgba(56,189,248,0.34)' };
+  if ([65, 66, 67, 82].includes(code)) return { label: 'بارش شدید باران', emoji: '⛈', icon: 'heavy-rain', glow: 'rgba(14,165,233,0.38)' };
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'برفی', emoji: '❄️', icon: 'snow', glow: 'rgba(186,230,253,0.32)' };
+  if ([95, 96, 99].includes(code)) return { label: 'رگبار و رعدوبرق', emoji: '⛈', icon: 'storm', glow: 'rgba(250,204,21,0.3)' };
+  return { label: 'نیمه‌ابری', emoji: '⛅', icon: 'partly', glow: 'rgba(148,163,184,0.22)' };
 }
 
-function getWeatherSVG(type) {
+function getWeatherSVG(type, idx) {
+  const id = `i${idx}`;
   const icons = {
     sun: `
-      <svg viewBox="0 0 100 100" class="w-icon">
+      <svg viewBox="0 0 120 120" class="w-icon">
         <defs>
-          <radialGradient id="sunG" cx="40%" cy="40%" r="60%">
-            <stop offset="0%" stop-color="#FFF3B0"/>
-            <stop offset="55%" stop-color="#FFB703"/>
-            <stop offset="100%" stop-color="#FB8500"/>
+          <radialGradient id="sMain${id}" cx="35%" cy="32%" r="65%">
+            <stop offset="0%" stop-color="#FFFBEB"/>
+            <stop offset="40%" stop-color="#FDE047"/>
+            <stop offset="78%" stop-color="#F59E0B"/>
+            <stop offset="100%" stop-color="#EA580C"/>
           </radialGradient>
         </defs>
-        <circle cx="50" cy="50" r="24" fill="url(#sunG)" filter="drop-shadow(0 0 12px rgba(255,183,3,0.7))"/>
-        <g stroke="#FFD166" stroke-width="4" stroke-linecap="round">
-          <line x1="50" y1="10" x2="50" y2="18"/><line x1="50" y1="82" x2="50" y2="90"/>
-          <line x1="10" y1="50" x2="18" y2="50"/><line x1="82" y1="50" x2="90" y2="50"/>
-          <line x1="22" y1="22" x2="28" y2="28"/><line x1="72" y1="72" x2="78" y2="78"/>
-          <line x1="78" y1="22" x2="72" y2="28"/><line x1="28" y1="72" x2="22" y2="78"/>
+        <g stroke="#FDE047" stroke-width="5.5" stroke-linecap="round" opacity="0.9">
+          <line x1="60" y1="10" x2="60" y2="21"/><line x1="60" y1="99" x2="60" y2="110"/>
+          <line x1="10" y1="60" x2="21" y2="60"/><line x1="99" y1="60" x2="110" y2="60"/>
+          <line x1="24" y1="24" x2="32" y2="32"/><line x1="88" y1="88" x2="96" y2="96"/>
+          <line x1="96" y1="24" x2="88" y2="32"/><line x1="32" y1="88" x2="24" y2="96"/>
         </g>
+        <circle cx="60" cy="60" r="29" fill="url(#sMain${id})" filter="drop-shadow(0 0 16px rgba(251,191,36,0.75))"/>
+        <ellipse cx="50" cy="48" rx="10" ry="6" fill="#FFFFFF" opacity="0.4" transform="rotate(-25 50 48)"/>
       </svg>`,
     partly: `
-      <svg viewBox="0 0 100 100" class="w-icon">
+      <svg viewBox="0 0 120 120" class="w-icon">
         <defs>
-          <radialGradient id="sunP" cx="40%" cy="40%" r="60%">
-            <stop offset="0%" stop-color="#FFF3B0"/>
-            <stop offset="100%" stop-color="#FB8500"/>
+          <radialGradient id="spSun${id}" cx="35%" cy="35%" r="65%">
+            <stop offset="0%" stop-color="#FEF08A"/>
+            <stop offset="55%" stop-color="#F59E0B"/>
+            <stop offset="100%" stop-color="#EA580C"/>
           </radialGradient>
-          <linearGradient id="cloudP" x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id="spCl${id}" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#FFFFFF"/>
-            <stop offset="100%" stop-color="#CBD5E1"/>
+            <stop offset="65%" stop-color="#E2E8F0"/>
+            <stop offset="100%" stop-color="#94A3B8"/>
           </linearGradient>
         </defs>
-        <circle cx="38" cy="36" r="18" fill="url(#sunP)" filter="drop-shadow(0 0 10px rgba(255,183,3,0.6))"/>
-        <path d="M32 72h38a16 16 0 0 0 2-31.8A22 22 0 0 0 30 46a14 14 0 0 0 2 26z" fill="url(#cloudP)" filter="drop-shadow(0 6px 10px rgba(0,0,0,0.35))"/>
+        <circle cx="44" cy="44" r="23" fill="url(#spSun${id})" filter="drop-shadow(0 0 14px rgba(251,191,36,0.7))"/>
+        <path d="M36 86h46a19 19 0 0 0 3-37.7A26 26 0 0 0 35 55a16 16 0 0 0 1 31z" fill="url(#spCl${id})" filter="drop-shadow(0 10px 14px rgba(0,0,0,0.45))"/>
+        <path d="M46 53c5-7 16-10 24-6" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.7"/>
       </svg>`,
     cloud: `
-      <svg viewBox="0 0 100 100" class="w-icon">
+      <svg viewBox="0 0 120 120" class="w-icon">
         <defs>
-          <linearGradient id="cloudG" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#F1F5F9"/>
-            <stop offset="100%" stop-color="#94A3B8"/>
-          </linearGradient>
-        </defs>
-        <path d="M26 70h48a17 17 0 0 0 2-33.8A23 23 0 0 0 32 42a15 15 0 0 0-6 28z" fill="url(#cloudG)" filter="drop-shadow(0 6px 12px rgba(0,0,0,0.4))"/>
-      </svg>`,
-    drizzle: `
-      <svg viewBox="0 0 100 100" class="w-icon">
-        <defs>
-          <linearGradient id="cDr" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#E2E8F0"/>
-            <stop offset="100%" stop-color="#94A3B8"/>
-          </linearGradient>
-        </defs>
-        <path d="M25 60h50a15 15 0 0 0 2-29.8A21 21 0 0 0 35 35a14 14 0 0 0-10 25z" fill="url(#cDr)"/>
-        <g stroke="#38BDF8" stroke-width="4" stroke-linecap="round">
-          <line x1="36" y1="68" x2="32" y2="78"/>
-          <line x1="52" y1="68" x2="48" y2="78"/>
-          <line x1="68" y1="68" x2="64" y2="78"/>
-        </g>
-      </svg>`,
-    rain: `
-      <svg viewBox="0 0 100 100" class="w-icon">
-        <defs>
-          <linearGradient id="cRn" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#CBD5E1"/>
+          <linearGradient id="clTop${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#F8FAFC"/>
+            <stop offset="60%" stop-color="#CBD5E1"/>
             <stop offset="100%" stop-color="#64748B"/>
           </linearGradient>
-        </defs>
-        <path d="M24 58h52a15 15 0 0 0 2-29.8A21 21 0 0 0 34 33a14 14 0 0 0-10 25z" fill="url(#cRn)" filter="drop-shadow(0 4px 10px rgba(0,0,0,0.4))"/>
-        <g stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round">
-          <line x1="34" y1="66" x2="28" y2="82"/>
-          <line x1="50" y1="66" x2="44" y2="84"/>
-          <line x1="66" y1="66" x2="60" y2="82"/>
-        </g>
-      </svg>`,
-    'heavy-rain': `
-      <svg viewBox="0 0 100 100" class="w-icon">
-        <defs>
-          <linearGradient id="cHr" x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id="clBack${id}" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#94A3B8"/>
             <stop offset="100%" stop-color="#475569"/>
           </linearGradient>
         </defs>
-        <path d="M24 56h52a15 15 0 0 0 2-29.8A21 21 0 0 0 34 31a14 14 0 0 0-10 25z" fill="url(#cHr)"/>
-        <g stroke="#0EA5E9" stroke-width="4.5" stroke-linecap="round">
-          <line x1="30" y1="64" x2="23" y2="84"/>
-          <line x1="44" y1="64" x2="37" y2="86"/>
-          <line x1="58" y1="64" x2="51" y2="84"/>
-          <line x1="72" y1="64" x2="65" y2="86"/>
+        <path d="M42 68h46a15 15 0 0 0 2-29.8A20 20 0 0 0 50 42a13 13 0 0 0-8 26z" fill="url(#clBack${id})" opacity="0.75"/>
+        <path d="M26 84h58a19 19 0 0 0 3-37.7A26 26 0 0 0 35 52a16 16 0 0 0-9 32z" fill="url(#clTop${id})" filter="drop-shadow(0 12px 16px rgba(0,0,0,0.5))"/>
+        <path d="M40 50c6-7 17-9 25-5" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.7"/>
+      </svg>`,
+    drizzle: `
+      <svg viewBox="0 0 120 120" class="w-icon">
+        <defs>
+          <linearGradient id="drCl${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#F1F5F9"/>
+            <stop offset="100%" stop-color="#64748B"/>
+          </linearGradient>
+        </defs>
+        <path d="M28 70h56a18 18 0 0 0 3-35.7A25 25 0 0 0 37 40a15 15 0 0 0-9 30z" fill="url(#drCl${id})" filter="drop-shadow(0 8px 14px rgba(0,0,0,0.45))"/>
+        <g fill="#38BDF8" filter="drop-shadow(0 0 6px rgba(56,189,248,0.8))">
+          <path d="M42 78c0 0-5 8-5 12a5 5 0 0 0 10 0c0-4-5-12-5-12z"/>
+          <path d="M62 82c0 0-5 8-5 12a5 5 0 0 0 10 0c0-4-5-12-5-12z"/>
+          <path d="M80 78c0 0-5 8-5 12a5 5 0 0 0 10 0c0-4-5-12-5-12z"/>
         </g>
       </svg>`,
-    storm: `
-      <svg viewBox="0 0 100 100" class="w-icon">
+    rain: `
+      <svg viewBox="0 0 120 120" class="w-icon">
         <defs>
-          <linearGradient id="cSt" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#94A3B8"/>
+          <linearGradient id="rnCl${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#E2E8F0"/>
+            <stop offset="55%" stop-color="#94A3B8"/>
+            <stop offset="100%" stop-color="#475569"/>
+          </linearGradient>
+        </defs>
+        <path d="M26 68h60a18 18 0 0 0 3-35.7A25 25 0 0 0 37 38a15 15 0 0 0-11 30z" fill="url(#rnCl${id})" filter="drop-shadow(0 10px 14px rgba(0,0,0,0.5))"/>
+        <g stroke="#38BDF8" stroke-width="5" stroke-linecap="round" filter="drop-shadow(0 0 6px rgba(56,189,248,0.85))">
+          <line x1="38" y1="77" x2="31" y2="95"/>
+          <line x1="54" y1="80" x2="47" y2="100"/>
+          <line x1="70" y1="77" x2="63" y2="95"/>
+          <line x1="84" y1="80" x2="77" y2="98"/>
+        </g>
+      </svg>`,
+    'heavy-rain': `
+      <svg viewBox="0 0 120 120" class="w-icon">
+        <defs>
+          <linearGradient id="hrCl${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#CBD5E1"/>
+            <stop offset="55%" stop-color="#64748B"/>
             <stop offset="100%" stop-color="#334155"/>
           </linearGradient>
         </defs>
-        <path d="M24 56h52a15 15 0 0 0 2-29.8A21 21 0 0 0 34 31a14 14 0 0 0-10 25z" fill="url(#cSt)"/>
-        <polygon points="52,58 40,76 49,76 44,92 62,70 52,70" fill="#FACC15" filter="drop-shadow(0 0 8px rgba(250,204,21,0.8))"/>
-        <g stroke="#38BDF8" stroke-width="4" stroke-linecap="round">
-          <line x1="32" y1="66" x2="26" y2="80"/>
-          <line x1="70" y1="66" x2="64" y2="80"/>
+        <path d="M24 66h64a18 18 0 0 0 3-35.7A25 25 0 0 0 37 36a15 15 0 0 0-13 30z" fill="url(#hrCl${id})" filter="drop-shadow(0 10px 16px rgba(0,0,0,0.55))"/>
+        <g stroke="#0EA5E9" stroke-width="5" stroke-linecap="round" filter="drop-shadow(0 0 8px rgba(14,165,233,0.9))">
+          <line x1="34" y1="75" x2="26" y2="98"/>
+          <line x1="49" y1="77" x2="41" y2="102"/>
+          <line x1="64" y1="75" x2="56" y2="98"/>
+          <line x1="79" y1="77" x2="71" y2="102"/>
+        </g>
+      </svg>`,
+    storm: `
+      <svg viewBox="0 0 120 120" class="w-icon">
+        <defs>
+          <linearGradient id="stCl${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#CBD5E1"/>
+            <stop offset="100%" stop-color="#334155"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 66h64a18 18 0 0 0 3-35.7A25 25 0 0 0 37 36a15 15 0 0 0-13 30z" fill="url(#stCl${id})" filter="drop-shadow(0 10px 16px rgba(0,0,0,0.55))"/>
+        <polygon points="62,65 48,87 58,87 52,108 74,80 62,80" fill="#FACC15" filter="drop-shadow(0 0 10px rgba(250,204,21,0.9))"/>
+        <g stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round">
+          <line x1="36" y1="76" x2="29" y2="94"/>
+          <line x1="82" y1="76" x2="75" y2="94"/>
         </g>
       </svg>`,
     snow: `
-      <svg viewBox="0 0 100 100" class="w-icon">
-        <path d="M24 58h52a15 15 0 0 0 2-29.8A21 21 0 0 0 34 33a14 14 0 0 0-10 25z" fill="#CBD5E1"/>
-        <g fill="#E0F2FE">
-          <circle cx="34" cy="74" r="4.5"/><circle cx="50" cy="78" r="4.5"/><circle cx="66" cy="74" r="4.5"/>
-          <circle cx="42" cy="86" r="3.5"/><circle cx="58" cy="86" r="3.5"/>
+      <svg viewBox="0 0 120 120" class="w-icon">
+        <path d="M26 68h60a18 18 0 0 0 3-35.7A25 25 0 0 0 37 38a15 15 0 0 0-11 30z" fill="#CBD5E1" filter="drop-shadow(0 8px 14px rgba(0,0,0,0.45))"/>
+        <g fill="#E0F2FE" filter="drop-shadow(0 0 6px rgba(224,242,254,0.9))">
+          <circle cx="38" cy="84" r="5"/><circle cx="58" cy="90" r="5.5"/><circle cx="78" cy="84" r="5"/>
+          <circle cx="48" cy="100" r="4"/><circle cx="68" cy="100" r="4"/>
         </g>
       </svg>`,
     fog: `
-      <svg viewBox="0 0 100 100" class="w-icon">
-        <path d="M25 56h50a14 14 0 0 0 2-27.8A20 20 0 0 0 35 33a13 13 0 0 0-10 23z" fill="#94A3B8"/>
-        <g stroke="#CBD5E1" stroke-width="4.5" stroke-linecap="round" opacity="0.85">
-          <line x1="22" y1="68" x2="78" y2="68"/>
-          <line x1="28" y1="78" x2="72" y2="78"/>
+      <svg viewBox="0 0 120 120" class="w-icon">
+        <path d="M28 66h58a17 17 0 0 0 2-33.8A24 24 0 0 0 38 38a15 15 0 0 0-10 28z" fill="#94A3B8"/>
+        <g stroke="#E2E8F0" stroke-width="5" stroke-linecap="round" opacity="0.85">
+          <line x1="24" y1="80" x2="94" y2="80"/>
+          <line x1="34" y1="93" x2="84" y2="93"/>
         </g>
       </svg>`
   };
@@ -181,15 +197,8 @@ async function main() {
   const data = await res.json();
 
   const now = new Date();
-  const tehranHour = Number(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Tehran',
-      hour: '2-digit',
-      hour12: false,
-    }).format(now)
-  );
-  // اگر بعد از ساعت ۱۸ اجرا شد، ۳ روز آینده (از فردا) رو نشون بده؛ وگرنه از امروز
-  const startIdx = tehranHour >= 18 ? 1 : 0;
+  const startIdx = 1; // همیشه از فردا (۳ روز آینده)
+  const slotTitles = ['۲۴ ساعت اول', '۲۴ ساعت دوم', '۲۴ ساعت سوم'];
 
   const days = [0, 1, 2].map((offset) => {
     const i = startIdx + offset;
@@ -206,10 +215,13 @@ async function main() {
 
     const w = getWeatherInfo(data.daily.weather_code[i]);
     return {
+      slot: slotTitles[offset],
       weekday,
       dayMonth,
       label: w.label,
-      svg: getWeatherSVG(w.icon),
+      emoji: w.emoji,
+      glow: w.glow,
+      svg: getWeatherSVG(w.icon, offset),
       max: Math.round(data.daily.temperature_2m_max[i]),
       min: Math.round(data.daily.temperature_2m_min[i]),
       rain: Math.round(data.daily.precipitation_probability_max[i] ?? 0),
@@ -227,80 +239,100 @@ async function main() {
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8" />
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    width: 900px;
+    width: 920px;
     font-family: 'Vazirmatn', Tahoma, sans-serif;
-    background: radial-gradient(circle at 15% 10%, #1e3a5f 0%, #0b132b 45%, #070b18 100%);
+    background:
+      radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.22) 0%, transparent 42%),
+      radial-gradient(circle at 88% 22%, rgba(99, 102, 241, 0.24) 0%, transparent 45%),
+      radial-gradient(circle at 50% 96%, rgba(30, 64, 175, 0.32) 0%, transparent 50%),
+      linear-gradient(165deg, #0b162c 0%, #0d1326 52%, #070a14 100%);
     color: #f8fafc;
-    padding: 46px 42px 38px;
+    padding: 50px 44px 42px;
     position: relative;
     overflow: hidden;
   }
-  .glow-1 {
-    position: absolute; top: -120px; right: -100px; width: 420px; height: 420px;
-    background: radial-gradient(circle, rgba(56,189,248,0.22), transparent 70%);
-    pointer-events: none;
+  .header { text-align: center; margin-bottom: 36px; position: relative; z-index: 2; }
+  .title {
+    font-size: 48px; font-weight: 900; letter-spacing: -0.6px; margin-bottom: 8px;
+    text-shadow: 0 6px 24px rgba(0,0,0,0.45);
   }
-  .glow-2 {
-    position: absolute; bottom: -140px; left: -100px; width: 460px; height: 460px;
-    background: radial-gradient(circle, rgba(99,102,241,0.22), transparent 70%);
-    pointer-events: none;
-  }
-  .header { text-align: center; margin-bottom: 34px; position: relative; z-index: 2; }
-  .title { font-size: 46px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 8px; }
   .subtitle { font-size: 22px; color: #94a3b8; font-weight: 400; margin-bottom: 18px; }
   .badge {
     display: inline-flex; align-items: center; gap: 8px;
-    background: rgba(56, 189, 248, 0.14);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: #7dd3fc; padding: 7px 20px; border-radius: 999px;
+    background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(56,189,248,0.08));
+    border: 1px solid rgba(125,211,252,0.4);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.25);
+    color: #bae6fd; padding: 7px 22px; border-radius: 999px;
     font-size: 20px; font-weight: 700; direction: ltr;
   }
   .cards { display: flex; flex-direction: column; gap: 22px; position: relative; z-index: 2; }
   .card {
+    position: relative;
     display: flex; align-items: center; justify-content: space-between;
-    background: linear-gradient(135deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.03) 100%);
-    border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 28px;
-    padding: 24px 30px;
-    box-shadow: 0 18px 40px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.2);
+    background: linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.04) 55%, rgba(255,255,255,0.07) 100%);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 30px;
+    padding: 26px 32px;
+    box-shadow:
+      0 22px 44px rgba(0,0,0,0.42),
+      inset 0 1.5px 1px rgba(255,255,255,0.32),
+      inset 0 -1px 1px rgba(255,255,255,0.06);
+    overflow: hidden;
   }
-  .right-group { display: flex; align-items: center; gap: 24px; }
+  .card-glow {
+    position: absolute; left: -30px; top: 50%; transform: translateY(-50%);
+    width: 240px; height: 240px; border-radius: 50%;
+    filter: blur(42px); pointer-events: none; z-index: 0;
+  }
+  .right-group { display: flex; align-items: center; gap: 26px; position: relative; z-index: 2; }
   .temps {
-    min-width: 195px; text-align: center;
-    padding-left: 22px; border-left: 1px solid rgba(255,255,255,0.14);
+    min-width: 205px; text-align: center;
+    padding-left: 24px; border-left: 1px solid rgba(255,255,255,0.16);
   }
   .temp-row {
-    display: flex; align-items: center; justify-content: center; gap: 14px;
-    font-size: 46px; font-weight: 800; line-height: 1.1; direction: ltr;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    font-size: 48px; font-weight: 900; line-height: 1.1; direction: ltr;
   }
-  .t-max { color: #fb923c; }
-  .t-sep { color: rgba(255,255,255,0.25); font-weight: 400; font-size: 38px; }
-  .t-min { color: #38bdf8; }
-  .temp-sub { font-size: 16px; color: #94a3b8; margin-top: 8px; }
+  .t-max { color: #fb923c; text-shadow: 0 0 18px rgba(251,146,60,0.35); }
+  .t-sep { color: rgba(255,255,255,0.22); font-weight: 400; font-size: 38px; }
+  .t-min { color: #38bdf8; text-shadow: 0 0 18px rgba(56,189,248,0.35); }
+  .temp-sub { font-size: 16px; color: #94a3b8; margin-top: 10px; }
   .info { display: flex; flex-direction: column; gap: 6px; }
-  .day-name { font-size: 30px; font-weight: 800; color: #ffffff; }
-  .day-date { font-size: 19px; color: #cbd5e1; margin-bottom: 4px; }
-  .desc { font-size: 20px; color: #e2e8f0; font-weight: 600; }
+  .day-top { display: flex; align-items: center; gap: 12px; }
+  .day-name { font-size: 31px; font-weight: 800; color: #ffffff; }
+  .slot-pill {
+    font-size: 14px; font-weight: 700; color: #cbd5e1;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.16);
+    padding: 3px 12px; border-radius: 999px;
+  }
+  .day-date { font-size: 19px; color: #cbd5e1; }
+  .desc { font-size: 21px; color: #f1f5f9; font-weight: 700; margin-top: 2px; }
   .meta { display: flex; gap: 18px; font-size: 17px; color: #94a3b8; margin-top: 4px; }
-  .meta span { display: inline-flex; align-items: center; gap: 5px; }
-  .w-icon { width: 112px; height: 112px; flex-shrink: 0; }
+  .meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .icon-wrap { position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; }
+  .w-icon { width: 124px; height: 124px; flex-shrink: 0; }
   .footer {
-    text-align: center; margin-top: 32px; padding-top: 22px;
-    border-top: 1px solid rgba(255,255,255,0.12);
+    text-align: center; margin-top: 34px; padding-top: 24px;
+    border-top: 1px solid rgba(255,255,255,0.14);
     position: relative; z-index: 2;
   }
-  .f-brand { font-size: 21px; font-weight: 700; color: #e2e8f0; margin-bottom: 6px; }
-  .f-time { font-size: 17px; color: #94a3b8; }
+  .f-brand { font-size: 22px; font-weight: 800; color: #f1f5f9; margin-bottom: 6px; }
+  .f-time { font-size: 17px; color: #94a3b8; margin-bottom: 12px; }
+  .f-pill {
+    display: inline-block;
+    font-size: 15px; color: #cbd5e1;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 5px 18px; border-radius: 10px;
+  }
 </style>
 </head>
 <body>
-  <div class="glow-1"></div>
-  <div class="glow-2"></div>
-
   <div class="header">
     <div class="title">پیش‌بینی ۳ روزه هوای شیراز</div>
     <div class="subtitle">وضعیت جوی و دمای شیراز برای ۳ روز آینده</div>
@@ -310,6 +342,7 @@ async function main() {
   <div class="cards">
     ${days.map((d) => `
       <div class="card">
+        <div class="card-glow" style="background: ${d.glow};"></div>
         <div class="right-group">
           <div class="temps">
             <div class="temp-row">
@@ -317,10 +350,13 @@ async function main() {
               <span class="t-sep">|</span>
               <span class="t-min">${toFaDigits(d.min)}°</span>
             </div>
-            <div class="temp-sub">بیشینه: ${toFaDigits(d.max)}° / کمینه: ${toFaDigits(d.min)}°</div>
+            <div class="temp-sub">بیشینه: <span dir="ltr">${toFaDigits(d.max)}°</span> / کمینه: <span dir="ltr">${toFaDigits(d.min)}°</span></div>
           </div>
           <div class="info">
-            <div class="day-name">${d.weekday}</div>
+            <div class="day-top">
+              <div class="day-name">${d.weekday}</div>
+              <div class="slot-pill">${d.slot}</div>
+            </div>
             <div class="day-date">${d.dayMonth}</div>
             <div class="desc">${d.label}</div>
             <div class="meta">
@@ -329,14 +365,15 @@ async function main() {
             </div>
           </div>
         </div>
-        ${d.svg}
+        <div class="icon-wrap">${d.svg}</div>
       </div>
     `).join('')}
   </div>
 
   <div class="footer">
-    <div class="f-brand">کانال تعطیلی فارس • @TatiliFars</div>
+    <div class="f-brand">کانال تعطیلی فارس • <span dir="ltr">@TatiliFars</span></div>
     <div class="f-time">به‌روزرسانی: امروز ساعت ${updateTime}</div>
+    <div class="f-pill">پایگاه خبری تعطیلی فارس</div>
   </div>
 </body>
 </html>`;
@@ -344,14 +381,26 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({
-      viewport: { width: 900, height: 1100 },
+      viewport: { width: 920, height: 1180 },
       deviceScaleFactor: 2,
     });
     await page.setContent(html, { waitUntil: 'networkidle' });
     await page.waitForTimeout(800);
 
     const buffer = await page.screenshot({ fullPage: true, type: 'png' });
-    const caption = `🌦 <b>پیش‌بینی ۳ روزه هوای شیراز</b>\n\n🆔 @TatiliFars`;
+
+    const captionLines = days.map(
+      (d) =>
+        `🔹 <b>${d.slot} (${d.weekday} ${d.dayMonth}):</b>\n` +
+        `${d.emoji} وضعیت: ${d.label}\n` +
+        `🌡 دما: ${toFaDigits(d.min)}° تا ${toFaDigits(d.max)}° | 💧 بارش: ${toFaDigits(d.rain)}٪`
+    );
+
+    const caption =
+      `🌦 <b>پیش‌بینی ۳ روزه هوای شیراز</b>\n\n` +
+      captionLines.join('\n\n') +
+      `\n\n🆔 @TatiliFars`;
+
     await sendTelegramPhoto(buffer, caption);
     console.log('Weather card sent successfully!');
   } finally {

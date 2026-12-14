@@ -1086,7 +1086,7 @@ async function buildAdminPanel(env) {
   const text = [
     "🎛 <b>پنل مدیریت یکپارچه تعطیلی فارس</b>",
     `📅 ${escapeHtml(getPersianDateContext())}`,
-    isLocked ? "🔒 <b>قفل اضطراری انتشار خودکار فعال است!</b>" : "",
+    isLocked ? "🔒 <b>قفل کامل انتشار (دستی و خودکار) فعال است!</b>" : "",
     "",
     "برای مدیریت ربات بدون نیاز به تایپ دستور، از دکمه‌های زیر استفاده کن:",
   ].filter(Boolean).join("\n");
@@ -1098,7 +1098,7 @@ async function buildAdminPanel(env) {
         { text: isEmergency ? "🚨 اضطراری: روشن 🚨" : "🚨 اضطراری: خاموش", callback_data: "pan:toggle_emg" },
       ],
       [
-        { text: isLocked ? "🔒 قفل انتشار: روشن (متوقف)" : "🔓 قفل انتشار: خاموش", callback_data: "pan:toggle_lock" },
+        { text: isLocked ? "🔒 قفل کامل: روشن (متوقف)" : "🔓 قفل کامل: خاموش", callback_data: "pan:toggle_lock" },
       ],
       [
         { text: "🔎 پایش فوری الان", callback_data: "pan:check" },
@@ -2062,7 +2062,7 @@ async function sendStatusReport(env, cfg, chatId) {
       `👥 اعضای فعلی کانال: ${typeof memberCount === "number" ? memberCount.toLocaleString("en-US") : "نامشخص"}`,
       `🤖 مدل فعال: ${AVAILABLE_MODELS[modelKey].id}`,
       `🛡 کلید امنیتی Webhook + فیلتر IP: ${cfg.WEBHOOK_SECRET ? "فعال ✅" : "تنظیم نشده ⚠️"}`,
-      `🔒 قفل اضطراری انتشار خودکار: ${isLocked ? "روشن (متوقف) 🔒" : "خاموش 🔓"}`,
+      `🔒 قفل کامل انتشار (دستی و خودکار): ${isLocked ? "روشن (متوقف) 🔒" : "خاموش 🔓"}`,
       `🌦 اتصال کارت ۳ روزه گیت‌هاب: ${env.GITHUB_TOKEN ? "متصل ✅" : "تنظیم نشده ⚠️"}`,
       `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
       `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
@@ -2135,7 +2135,7 @@ async function handleUpdate(env, update, baseUrl) {
         await setLockMode(env, next);
         const panel = await buildAdminPanel(env);
         await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
-        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: next ? "🔒 قفل انتشار خودکار روشن شد" : "🔓 قفل انتشار خودکار باز شد" });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: next ? "🔒 قفل کامل (دستی و خودکار) روشن شد" : "🔓 قفل کامل باز شد" });
         return;
       }
       if (act === "irimo") {
@@ -2420,6 +2420,15 @@ async function handleUpdate(env, update, baseUrl) {
       return;
     }
     if (data.startsWith("do:")) {
+      if (await getLockMode(env)) {
+        await tg(cfg, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "🔒 قفل کامل انتشار روشنه! اول از /panel یا /lock بازش کن.",
+          show_alert: true,
+        });
+        return;
+      }
+
       const [, action, bStr] = data.split(":");
       const postText = cb.message.text || cb.message.caption || "";
       const photoFileId = cb.message.photo?.length ? cb.message.photo[cb.message.photo.length - 1].file_id : null;
@@ -2699,8 +2708,8 @@ async function handleUpdate(env, update, baseUrl) {
     await tg(cfg, "sendMessage", {
       chat_id: chatId,
       text: nextState
-        ? "🔒 قفل اضطراری روشن شد!\nتمامی ارسال‌های خودکار به کانال (حالت خواب، جمع‌بندی شبانه و صف زمان‌بندی) متوقف شدند."
-        : "🔓 قفل اضطراری باز شد! ارسال‌های خودکار به حالت عادی برگشتند.",
+        ? "🔒 قفل کامل انتشار روشن شد!\nهیچ پستی (نه دستی و نه خودکار) تا زمان باز کردن قفل به کانال ارسال نمی‌شود."
+        : "🔓 قفل کامل انتشار باز شد! ارسال‌های دستی و خودکار به حالت عادی برگشتند.",
     });
     return;
   }

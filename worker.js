@@ -44,6 +44,7 @@ let memModelKey = "lite";
 let memAiChatMode = false;
 let memSleepMode = false;
 let memEmergencyMode = false;
+let memLockMode = false;
 let memMergeBuffer = [];
 const recentNewsHashes = [];
 const seenMonitorPosts = new Set();
@@ -188,7 +189,18 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-async function signWatermarkUrl(secret, fp, exp) {
+// فیلتر سبک آی‌پی سرورهای رسمی تلگرام (149.154.160.0/20 و 91.108.4.0/22)
+function isTelegramIp(ip) {
+  if (!ip) return true;
+  const p = ip.trim().split(".").map(Number);
+  if (p.length !== 4 || p.some((n) => isNaN(n) || n < 0 || n > 255)) return false;
+  if (p[0] === 149 && p[1] === 154 && p[2] >= 160 && p[2] <= 175) return true;
+  if (p[0] === 91 && p[1] === 108 && p[2] >= 4 && p[2] <= 7) return true;
+  return false;
+}
+
+// امضای امنیتی موقت برای واترمارک و لینک‌های پوستر
+async function signUrlPayload(secret, payload, exp) {
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
@@ -196,7 +208,7 @@ async function signWatermarkUrl(secret, fp, exp) {
     false,
     ["sign"]
   );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${fp}:${exp}`));
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${payload}:${exp}`));
   return arrayBufferToBase64(sigBuf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
@@ -417,6 +429,21 @@ async function setEmergencyMode(env, val) {
   if (env.BOT_KV) await env.BOT_KV.put("emergencyMode", val ? "1" : "0");
 }
 
+async function getLockMode(env) {
+  if (env.BOT_KV) {
+    try {
+      const v = await env.BOT_KV.get("lockMode");
+      if (v !== null) return v === "1";
+    } catch {}
+  }
+  return memLockMode;
+}
+
+async function setLockMode(env, val) {
+  memLockMode = val;
+  if (env.BOT_KV) await env.BOT_KV.put("lockMode", val ? "1" : "0");
+}
+
 async function getSourceChannels(env, cfg) {
   if (env.BOT_KV) {
     try {
@@ -506,6 +533,7 @@ async function sendBackupDocument(env, cfg, chatId) {
     model: await getActiveModelKey(env),
     sleepMode: await getSleepMode(env),
     emergencyMode: await getEmergencyMode(env),
+    lockMode: await getLockMode(env),
     sourceChannels: await getSourceChannels(env, cfg),
     trustedChannels: await getTrustedChannels(env),
     watchKeywords: await getWatchKeywords(env),
@@ -1053,19 +1081,24 @@ function formatExpandableHtml(title, bodyLines) {
 async function buildAdminPanel(env) {
   const isSleep = await getSleepMode(env);
   const isEmergency = await getEmergencyMode(env);
+  const isLocked = await getLockMode(env);
   const modelKey = await getActiveModelKey(env);
   const text = [
     "🎛 <b>پنل مدیریت یکپارچه تعطیلی فارس</b>",
     `📅 ${escapeHtml(getPersianDateContext())}`,
+    isLocked ? "🔒 <b>قفل اضطراری انتشار خودکار فعال است!</b>" : "",
     "",
     "برای مدیریت ربات بدون نیاز به تایپ دستور، از دکمه‌های زیر استفاده کن:",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 
   const reply_markup = {
     inline_keyboard: [
       [
         { text: isSleep ? "🌙 حالت خواب: روشن ✅" : "🌙 حالت خواب: خاموش", callback_data: "pan:toggle_sleep" },
         { text: isEmergency ? "🚨 اضطراری: روشن 🚨" : "🚨 اضطراری: خاموش", callback_data: "pan:toggle_emg" },
+      ],
+      [
+        { text: isLocked ? "🔒 قفل انتشار: روشن (متوقف)" : "🔓 قفل انتشار: خاموش", callback_data: "pan:toggle_lock" },
       ],
       [
         { text: "🔎 پایش فوری الان", callback_data: "pan:check" },
@@ -1435,6 +1468,7 @@ ${preCleaned}`;
 async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 18, manual = false } = {}) {
   const cfg = getConfig(env);
   const isEmergency = await getEmergencyMode(env);
+  const isLocked = await getLockMode(env);
 
   if (!manual && !isEmergency && isQuietHours()) {
     return { checkedCount: 0, foundCount: 0, channels: 0, rssCount: 0, skippedQuiet: true };
@@ -1447,7 +1481,7 @@ async function runAutoMonitor(env, { forceAutoPublish = false, windowMinutes = 1
   let ocrUsedThisRun = 0;
   const MAX_OCR_PER_RUN = 3;
 
-  const shouldAutoPublish = forceAutoPublish || (await getSleepMode(env));
+  const shouldAutoPublish = !isLocked && (forceAutoPublish || (await getSleepMode(env)));
   const ownRecentPosts = await fetchOwnChannelRecentTexts(cfg, 20);
   const history = await getClosureHistory(env);
   for (const h of history) {
@@ -1619,6 +1653,7 @@ function formatSchedulesListText(list) {
 
 async function processScheduledPosts(env) {
   if (!env.BOT_KV) return { sent: 0, failed: 0 };
+  if (await getLockMode(env)) return { sent: 0, failed: 0, lockedByAdmin: true };
 
   const lockKey = "sched_exec_lock";
   const existingLock = await env.BOT_KV.get(lockKey);
@@ -1752,8 +1787,9 @@ ${postsBlock}`;
   const summary = cleanText(await callGemini(env, [{ text: prompt }], 0.2));
   const finalPost = formatWithSignature(summary, 4090);
   const isSleep = await getSleepMode(env);
+  const isLocked = await getLockMode(env);
 
-  if (!manual && isSleep) {
+  if (!manual && isSleep && !isLocked) {
     const res = await tg(cfg, "sendMessage", {
       chat_id: cfg.CHANNEL_ID,
       text: finalPost,
@@ -2005,6 +2041,7 @@ async function getFarsAqiReport() {
 async function sendStatusReport(env, cfg, chatId) {
   const isSleep = await getSleepMode(env);
   const isEmergency = await getEmergencyMode(env);
+  const isLocked = await getLockMode(env);
   const modelKey = await getActiveModelKey(env);
   const schedList = await getScheduledPosts(env);
   const watchList = await getWatchKeywords(env);
@@ -2024,7 +2061,8 @@ async function sendStatusReport(env, cfg, chatId) {
       `🕒 ساعت فعلی تهران: ${formatDualTime(nowParts.hour, nowParts.minute)}`,
       `👥 اعضای فعلی کانال: ${typeof memberCount === "number" ? memberCount.toLocaleString("en-US") : "نامشخص"}`,
       `🤖 مدل فعال: ${AVAILABLE_MODELS[modelKey].id}`,
-      `🛡 کلید امنیتی Webhook: ${cfg.WEBHOOK_SECRET ? "فعال ✅" : "تنظیم نشده ⚠️"}`,
+      `🛡 کلید امنیتی Webhook + فیلتر IP: ${cfg.WEBHOOK_SECRET ? "فعال ✅" : "تنظیم نشده ⚠️"}`,
+      `🔒 قفل اضطراری انتشار خودکار: ${isLocked ? "روشن (متوقف) 🔒" : "خاموش 🔓"}`,
       `🌦 اتصال کارت ۳ روزه گیت‌هاب: ${env.GITHUB_TOKEN ? "متصل ✅" : "تنظیم نشده ⚠️"}`,
       `🌙 حالت خواب: ${isSleep ? "روشن ✅" : "خاموش"}`,
       `🚨 حالت اضطراری: ${isEmergency ? "روشن 🚨" : "خاموش"}`,
@@ -2090,6 +2128,14 @@ async function handleUpdate(env, update, baseUrl) {
         const panel = await buildAdminPanel(env);
         await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
         await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: next ? "🚨 حالت اضطراری روشن شد" : "✅ حالت اضطراری خاموش شد" });
+        return;
+      }
+      if (act === "toggle_lock") {
+        const next = !(await getLockMode(env));
+        await setLockMode(env, next);
+        const panel = await buildAdminPanel(env);
+        await tg(cfg, "editMessageText", { chat_id: chatId, message_id: messageId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+        await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: next ? "🔒 قفل انتشار خودکار روشن شد" : "🔓 قفل انتشار خودکار باز شد" });
         return;
       }
       if (act === "irimo") {
@@ -2472,7 +2518,10 @@ async function handleUpdate(env, update, baseUrl) {
       const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر گرافیکی..." });
       const kind = data === "mgen" ? "matrix" : "hava";
-      const posterPageUrl = `${baseUrl}?grid=1&kind=${kind}&t=${utf8ToBase64Url(bodyText.slice(0, 1200))}`;
+      const encodedT = utf8ToBase64Url(bodyText.slice(0, 1200));
+      const exp = Date.now() + 5 * 60 * 1000;
+      const sig = await signUrlPayload(cfg.WEBHOOK_SECRET, `grid:${kind}:${encodedT}`, exp);
+      const posterPageUrl = `${baseUrl}?grid=1&kind=${kind}&t=${encodedT}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
       stats.postersCount += 1;
       const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
       if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
@@ -2487,7 +2536,7 @@ async function handleUpdate(env, update, baseUrl) {
         if (!fileInfo.ok || !fileInfo.result?.file_path) throw new Error("خطا در دریافت عکس");
         const fp = fileInfo.result.file_path;
         const exp = Date.now() + 5 * 60 * 1000;
-        const sig = await signWatermarkUrl(cfg.WEBHOOK_SECRET, fp, exp);
+        const sig = await signUrlPayload(cfg.WEBHOOK_SECRET, fp, exp);
         const wmUrl = `${baseUrl}?wm=1&fp=${encodeURIComponent(fp)}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
         const caption = cb.message.caption || SIGNATURE;
         const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, wmUrl, caption, buildKeyboard({ withBtn: true, isPhoto: true }));
@@ -2501,7 +2550,10 @@ async function handleUpdate(env, update, baseUrl) {
       const [, theme = "glass", cat = "etela"] = data.split(":");
       const bodyText = stripSignature(cb.message.text || cb.message.caption || "");
       await tg(cfg, "answerCallbackQuery", { callback_query_id: cb.id, text: "🖼️ در حال ساخت پوستر..." });
-      const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${utf8ToBase64Url(bodyText.slice(0, 1000))}`;
+      const encodedT = utf8ToBase64Url(bodyText.slice(0, 1000));
+      const exp = Date.now() + 5 * 60 * 1000;
+      const sig = await signUrlPayload(cfg.WEBHOOK_SECRET, `poster:${theme}:${cat}:${encodedT}`, exp);
+      const posterPageUrl = `${baseUrl}?poster=1&theme=${theme}&cat=${cat}&t=${encodedT}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
       stats.postersCount += 1;
       const photoRes = await sendPosterAsDirectPhoto(cfg, chatId, posterPageUrl, formatWithSignature(bodyText.slice(0, 900), 1020), buildKeyboard({ withBtn: true, isPhoto: true }));
       if (!photoRes.ok) await tg(cfg, "sendMessage", { chat_id: chatId, text: "⚠️ سرور رندر پوستر شلوغ است، دوباره بزن." });
@@ -2638,6 +2690,18 @@ async function handleUpdate(env, update, baseUrl) {
   if (textCmd === "/panel" || textCmd === "/start") {
     const panel = await buildAdminPanel(env);
     await tg(cfg, "sendMessage", { chat_id: chatId, text: panel.text, parse_mode: "HTML", reply_markup: panel.reply_markup });
+    return;
+  }
+
+  if (textCmd === "/lock") {
+    const nextState = !(await getLockMode(env));
+    await setLockMode(env, nextState);
+    await tg(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: nextState
+        ? "🔒 قفل اضطراری روشن شد!\nتمامی ارسال‌های خودکار به کانال (حالت خواب، جمع‌بندی شبانه و صف زمان‌بندی) متوقف شدند."
+        : "🔓 قفل اضطراری باز شد! ارسال‌های خودکار به حالت عادی برگشتند.",
+    });
     return;
   }
 
@@ -3097,7 +3161,7 @@ export default {
         if (!cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
           return new Response("Forbidden", { status: 403 });
         }
-        const expectedSig = await signWatermarkUrl(cfg.WEBHOOK_SECRET, fp, exp);
+        const expectedSig = await signUrlPayload(cfg.WEBHOOK_SECRET, fp, exp);
         if (!timingSafeEqual(sig, expectedSig)) {
           return new Response("Forbidden", { status: 403 });
         }
@@ -3124,9 +3188,20 @@ export default {
         }
       }
       if (url.searchParams.get("grid") === "1" && url.searchParams.get("t")) {
+        const kind = url.searchParams.get("kind") || "matrix";
+        const tParam = url.searchParams.get("t") || "";
+        const exp = Number(url.searchParams.get("exp") || "0");
+        const sig = url.searchParams.get("sig") || "";
+        if (!cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const expectedSig = await signUrlPayload(cfg.WEBHOOK_SECRET, `grid:${kind}:${tParam}`, exp);
+        if (!timingSafeEqual(sig, expectedSig)) {
+          return new Response("Forbidden", { status: 403 });
+        }
         let decoded = "تعطیلی مدارس شیراز و فارس";
-        try { decoded = base64UrlToUtf8(url.searchParams.get("t")); } catch {}
-        const isHava = url.searchParams.get("kind") === "hava";
+        try { decoded = base64UrlToUtf8(tParam); } catch {}
+        const isHava = kind === "hava";
         return new Response(
           renderGridPosterHtml(
             cfg.LOGO_URL,
@@ -3138,9 +3213,21 @@ export default {
         );
       }
       if (url.searchParams.get("poster") === "1" && url.searchParams.get("t")) {
+        const theme = url.searchParams.get("theme") || "dark";
+        const cat = url.searchParams.get("cat") || "etela";
+        const tParam = url.searchParams.get("t") || "";
+        const exp = Number(url.searchParams.get("exp") || "0");
+        const sig = url.searchParams.get("sig") || "";
+        if (!cfg.WEBHOOK_SECRET || !exp || Date.now() > exp) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const expectedSig = await signUrlPayload(cfg.WEBHOOK_SECRET, `poster:${theme}:${cat}:${tParam}`, exp);
+        if (!timingSafeEqual(sig, expectedSig)) {
+          return new Response("Forbidden", { status: 403 });
+        }
         let decoded = "تعطیلی مدارس شیراز و فارس";
-        try { decoded = base64UrlToUtf8(url.searchParams.get("t")); } catch {}
-        return new Response(renderPosterHtml(cfg.LOGO_URL, url.searchParams.get("theme") || "dark", decoded, url.searchParams.get("cat") || "etela"), {
+        try { decoded = base64UrlToUtf8(tParam); } catch {}
+        return new Response(renderPosterHtml(cfg.LOGO_URL, theme, decoded, cat), {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
       }
@@ -3148,6 +3235,10 @@ export default {
     }
 
     if (request.method === "POST") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "";
+      if (clientIp && !isTelegramIp(clientIp)) {
+        return new Response("Forbidden", { status: 403 });
+      }
       const headerToken = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
       if (!cfg.WEBHOOK_SECRET || !timingSafeEqual(headerToken, cfg.WEBHOOK_SECRET)) {
         return new Response("Unauthorized", { status: 403 });
